@@ -1,137 +1,213 @@
 <!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#04090b">
-<title>Cosmic Radar</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="theme-color" content="#080b17">
+<title>Cosmic Radar · Explore your sky</title>
+<meta name="description" content="Find planets, stars and satellites in your sky. Explore the next 24 hours, check cloud cover and see the local aurora outlook.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="css/style.css">
-
-<div class="wrap">
-  <header class="top">
-    <div class="brand">
-      <h1>Cosmic Radar</h1>
-      <p><span id="where">Finding your sky…</span> <button class="link" id="changeLoc" type="button" hidden>Change</button></p>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700&amp;display=swap">
+<link rel="stylesheet" href="css/style.css?v=2">
+<script async id="orbitLib" src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.4/satellite.min.js"></script>
+<style>html.red{filter:url(#night)}</style>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-sky" viewBox="0 0 24 24"><path d="M11 2a10 10 0 1 0 11 11M11 7a5 5 0 1 0 6 6M12 12l8-8"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10c5 0 5-6 10-6s5 6 10 6M2 15c5 0 5-6 10-6s5 6 10 6M2 20c5 0 5-6 10-6s5 6 10 6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <filter id="night"><feColorMatrix type="matrix" values=".36 .51 .19 0 0  .04 .03 .01 0 0  .01 .01 .01 0 0  0 0 0 1 0" color-interpolation-filters="sRGB"/></filter>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 14.5A10 10 0 0 1 9.5 3 9.4 9.4 0 1 0 21 14.5Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9a2.8 2.8 0 1 1 4 2.5c-.9.5-1.3.8-1.3 2M12 17h.01"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 17 3-7 7-3-3 7Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14m8-14v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z"/></symbol>
+  <symbol id="i-planet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4.4 12Q-6 23 12 15T19.6 9"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M10 3q1.5 8.5 9 10-7.5 1.5-9 9-1.5-7.5-9-9 7.5-1.5 9-10ZM19 1v6m-3-3h6"/></symbol>
+  <symbol id="i-con" viewBox="0 0 24 24"><path d="m5 5 4 9m3 2 7-5m-1-2-5-4"/><circle cx="4" cy="4" r="2"/><circle cx="10" cy="17" r="2"/><circle cx="20" cy="10" r="2"/><circle cx="11" cy="4" r="2"/></symbol>
+  <symbol id="i-sat" viewBox="0 0 24 24"><path d="m9 12 6-6 4 4-6 6ZM11 10 5 4l3-3 6 6m1 7 6 6 3-3-6-6M4 13a7 7 0 0 0 7 7M1 15q1 7 8 8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 1 1 0 8Z"/></symbol>
+  <symbol id="i-dark" viewBox="0 0 24 24"><path d="M2 16h20M5 20h14M7 13a5 5 0 0 1 10 0M2 8l2 1M20 9l2-1M12 2v2m5 1 1-1M7 5 6 4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 21V4M6 10l6-6 6 6"/></symbol>
+</svg>
+<canvas id="skyBg" aria-hidden="true"></canvas>
+<header class="mast">
+  <div class="top wrap">
+    <h1><img src="mark.svg" width="36" height="36" alt="">Cosmic Radar</h1>
+    <nav class="tabs" role="tablist" aria-label="Radar">
+      <button type="button" role="tab" id="tabSky" aria-controls="paneSky" aria-selected="true"><svg><use href="#i-sky"/></svg>Sky radar</button>
+      <button type="button" role="tab" id="tabAur" aria-controls="paneAur" aria-selected="false" tabindex="-1"><svg><use href="#i-wave"/></svg>Aurora radar</button>
+    </nav>
+    <div class="actions">
+      <button class="location btn" id="changeLoc" aria-haspopup="dialog" title="Change location"><svg><use href="#i-pin"/></svg><span id="where">Location</span><svg><use href="#i-down"/></svg></button>
+      <button class="icon btn" id="compassBtn" aria-label="Enable compass" aria-pressed="false" title="Enable compass" hidden><svg><use href="#i-compass"/></svg></button>
+      <button class="icon btn" id="redBtn" aria-pressed="false" aria-label="Red light mode" title="Red light mode for night vision"><svg><use href="#i-moon"/></svg></button>
     </div>
-    <button class="btn small" id="redBtn" type="button" aria-pressed="false" title="Red light keeps your eyes adjusted to the dark">Red light</button>
-    <div class="start" id="start">
-      <button class="btn primary big" id="geo" type="button">Use my location</button>
-      <p class="note" id="geoNote">Your phone will ask first. Only a rounded location is shared, for the weather and nearby places.</p>
-      <button class="link" id="manualBtn" type="button">Enter a place instead</button>
-      <div class="manual" id="manual" hidden>
-        <select class="ctl" id="city" aria-label="Choose a city"></select>
-        <form class="coords" id="coordForm">
-          <input class="ctl mono" id="lat" inputmode="decimal" placeholder="Lat" aria-label="Latitude">
-          <input class="ctl mono" id="lon" inputmode="decimal" placeholder="Lon" aria-label="Longitude">
-          <button class="btn" type="submit">Set</button>
-        </form>
-      </div>
-    </div>
-    <div class="msg" id="msg" role="status"></div>
-  </header>
-
-  <nav class="tabs" role="tablist" aria-label="Radar">
-    <button type="button" role="tab" id="tabSky" aria-controls="paneSky" aria-selected="true">Cosmic Radar</button>
-    <button type="button" role="tab" id="tabAur" aria-controls="paneAur" aria-selected="false">Aurora Radar</button>
-  </nav>
-
-  <!-- Cosmic Radar -->
+  </div>
+</header>
+<dialog id="start" aria-labelledby="locTitle">
+  <div class="cardHead"><h2 id="locTitle">Your observing location</h2><button class="close" aria-label="Close location settings" data-close><svg><use href="#i-close"/></svg></button></div>
+  <p class="note" id="autoLoc"></p>
+  <button class="btn primary" id="geo"><svg><use href="#i-pin"/></svg>Use my location</button>
+  <p class="note" id="geoNote">Your browser asks first. Weather and nearby place searches use rounded coordinates. Your choice stays on this device.</p>
+  <label for="city">Choose a city</label>
+  <select class="ctl" id="city"></select>
+  <details id="manual">
+    <summary>Enter coordinates</summary>
+    <form class="coords" id="coordForm">
+      <label>Latitude<input class="ctl mono" id="lat" placeholder="59.91" required></label>
+      <label>Longitude<input class="ctl mono" id="lon" placeholder="10.75" required></label>
+      <button class="btn" type="submit">Set</button>
+    </form>
+  </details>
+  <div class="msg" id="msg" role="status"></div>
+</dialog>
+<dialog id="help" aria-labelledby="helpTitle">
+  <div class="cardHead"><h2 id="helpTitle">Reading the radar</h2><button class="close" data-close aria-label="Close guide"><svg><use href="#i-close"/></svg></button></div>
+  <p>Use the compass button on a supported phone to follow your heading. The center is straight overhead. The outer ring is the horizon. North is at the top unless you turn on the phone compass.</p>
+  <p>Choose a dot, a name or a list entry for directions. The arrow gives the compass bearing. The angle is height above the horizon.</p>
+  <p>Drag the time slider to plan ahead. The sky shows positions even in daylight and through clouds. Tonight’s forecast stays fixed while you explore.</p>
+  <p>Use the Moon button in the header to switch to red light for night viewing.</p>
+  <button class="btn primary" data-close>Got it</button>
+</dialog>
+<main class="wrap">
+  <p id="compassNote" role="status"></p>
   <section class="pane" id="paneSky" role="tabpanel" aria-labelledby="tabSky">
-    <p class="intro">Scan the sky for planets, stars, constellations and satellites. Select a blip to learn what it is, how far away it is and whether it's visible tonight.</p>
-    <p class="verdict" id="verdict"></p>
-
-    <div class="radarHead">
-      <span class="readout" id="radarTime">–</span>
-      <div class="seg" id="modeSeg" role="group" aria-label="Which sky to show" hidden>
-        <button type="button" data-mode="dark" aria-pressed="true">When it's dark</button>
-        <button type="button" data-mode="now" aria-pressed="false">Right now</button>
-      </div>
-    </div>
-    <div class="scope"><canvas id="radar" role="img" aria-label="Radar of the sky above you. The center is straight up and the edge is the horizon."></canvas></div>
-    <div class="seg filters" id="filters" role="group" aria-label="Show on radar">
-      <button type="button" data-f="all" aria-pressed="true">All</button>
-      <button type="button" data-f="planet" aria-pressed="false">Planets</button>
-      <button type="button" data-f="star" aria-pressed="false">Stars</button>
-      <button type="button" data-f="con" aria-pressed="false">Constellations</button>
-      <button type="button" data-f="sat" aria-pressed="false">Satellites</button>
-    </div>
-    <p class="note center" id="radarNote">Center is straight up, the edge is the horizon. Tap a blip.</p>
-    <p class="note center" id="compassNote"></p>
-    <div class="quick" id="quick"></div>
-
-    <section class="card" id="finder" hidden aria-live="polite">
-      <div class="cardHead">
-        <div>
-          <div class="eyebrow" id="fKind"></div>
-          <h2 class="fname" id="fName"></h2>
+    <div id="instrument">
+      <div class="stage">
+        <div class="clock">
+          <div><span id="skyState">Live</span><time class="mono" id="radarTime"></time></div>
+          <p id="skyDate"></p>
         </div>
-        <button class="close" id="fClose" type="button" aria-label="Close">×</button>
+        <div class="tools">
+          <button id="expand" class="icon btn" aria-label="Expand radar" aria-pressed="false" title="Expand radar"><svg><use href="#i-expand"/></svg></button>
+          <button id="sweep" class="icon btn" aria-label="Pause sweep" title="Pause sweep"><svg><use href="#i-pause"/></svg></button>
+          <button class="icon btn" id="guide" aria-label="How to read the radar" title="How to read the radar"><svg><use href="#i-help"/></svg></button>
+        </div>
+        <div class="scope"><canvas id="radar" role="img" aria-label="Sky radar. Center is straight up and edge is the horizon. Select objects from the list for directions."></canvas></div>
+        <p class="scopeStatus" id="radarNote" role="status"></p>
       </div>
-      <dl class="facts3">
-        <dt>What it is</dt><dd id="fWhat"></dd>
-        <dt>How far</dt><dd id="fFar"></dd>
-        <dt>Tonight</dt><dd id="fVis"></dd>
-      </dl>
-      <div class="findRow">
-        <svg id="dial" viewBox="-116 -116 232 232" role="img" aria-label="Compass showing which way to face"></svg>
-        <div class="say">
-          <p class="sayBig" id="fSay"></p>
-          <p id="fUp"></p>
-          <p class="note" id="fistNote">One fist at arm's length covers about 10° of sky.</p>
+      <div class="filters" id="filters" role="group" aria-label="Show on radar">
+        <button data-f="all" aria-pressed="true">All</button>
+        <button data-f="planet" aria-pressed="false" title="Planets and Moon"><svg><use href="#i-planet"/></svg>Planets</button>
+        <button data-f="star" aria-pressed="false"><svg><use href="#i-star"/></svg>Stars</button>
+        <button data-f="con" aria-pressed="false"><svg><use href="#i-con"/></svg>Constellations</button>
+        <button data-f="sat" aria-pressed="false"><svg><use href="#i-sat"/></svg>Satellites</button>
+      </div>
+      <div id="timePanel" class="panel">
+        <div class="timeHead">
+          <label for="timeRange"><svg><use href="#i-clock"/></svg>Sky time</label>
+          <output class="mono" for="timeRange" id="skyPreview"></output>
+          <div id="modeSeg" role="group" aria-label="Jump to time">
+            <button data-mode="now" aria-pressed="true">Now</button>
+            <button data-mode="dark" aria-pressed="false">At dark</button>
+          </div>
+        </div>
+        <div class="track">
+          <input type="range" id="timeRange" min="0" max="1440" step="5" value="0">
+          <div id="timeTicks" aria-hidden="true"></div>
         </div>
       </div>
-      <figure class="shape" id="shapeFig">
-        <div id="shape"></div>
-        <figcaption class="note" id="shapeCap"></figcaption>
-      </figure>
-      <p class="tip" id="fTip"></p>
-      <details class="more" id="moreBox">
-        <summary>More about it</summary>
-        <div class="moreBody" id="fMore"></div>
-      </details>
-    </section>
-
+    </div>
+    <aside id="sidebar" aria-label="Observing guide">
+      <section class="panel" id="tonight">
+        <div class="landscape">
+          <canvas id="land" aria-hidden="true"></canvas>
+          <h2>Tonight’s sky</h2>
+          <p id="verdict"></p>
+        </div>
+        <dl id="conditions">
+          <div><dt><svg><use href="#i-cloud"/></svg>Cloud cover</dt><dd id="clouds">—</dd></div>
+          <div><dt><svg><use href="#i-moon"/></svg>Moon lit</dt><dd id="moonLight">—</dd></div>
+          <div><dt><svg><use href="#i-dark"/></svg><span id="darkLabel">Dark hours</span></dt><dd id="darkTime">—</dd></div>
+        </dl>
+        <p class="note" id="wxStatus" hidden><span>Cloud forecast unavailable.</span> <button class="link" id="weatherRetry">Retry</button></p>
+      </section>
+      <section class="panel" id="catalog" aria-labelledby="catalogTitle">
+        <div class="catalogHead">
+          <h2 id="catalogTitle">Above horizon</h2><span id="count" class="mono"></span>
+          <button id="searchBtn" aria-label="Search sky objects" title="Search sky objects" aria-controls="searchBox" aria-expanded="false" class="icon"><svg><use href="#i-search"/></svg></button>
+        </div>
+        <div id="searchBox" hidden><input class="ctl" type="search" id="search" aria-label="Search sky objects" placeholder="Search the whole sky…" autocomplete="off"></div>
+        <div class="objectList" id="quick" tabindex="0" role="region" aria-label="Sky objects, direction and altitude"></div>
+      </section>
+      <section class="panel card" id="finder" hidden tabindex="-1" aria-labelledby="fName">
+        <div class="cardHead">
+          <div><div class="eyebrow" id="fKind"></div><h2 class="fname" id="fName"></h2></div>
+          <button class="close" id="fClose" aria-label="Back to object list"><svg><use href="#i-close"/></svg></button>
+        </div>
+        <div class="detailsScroll">
+          <div class="findRow">
+            <svg id="dial" viewBox="-116 -116 232 232" role="img" aria-label="Compass showing which way to face"></svg>
+            <div class="say">
+              <p class="sayBig" id="fSay"></p>
+              <p class="mono" id="fDegrees"></p>
+              <p id="fUp"></p>
+              <p class="note" id="fistNote">One fist at arm’s length spans about 10°.</p>
+            </div>
+          </div>
+          <dl class="facts3">
+            <dt>Tonight</dt><dd id="fVis"></dd>
+            <dd><button id="jumpBest" class="btn small" hidden></button></dd>
+            <dt>What it is</dt><dd id="fWhat"></dd>
+            <dt>How far</dt><dd id="fFar"></dd>
+          </dl>
+          <figure class="shape" id="shapeFig">
+            <div id="shape"></div><figcaption class="note" id="shapeCap"></figcaption>
+          </figure>
+          <p class="tip" id="fTip"></p>
+          <details class="more" id="moreBox">
+            <summary>More about it</summary>
+            <div class="moreBody" id="fMore"></div>
+          </details>
+        </div>
+      </section>
+    </aside>
     <section class="special" id="special" hidden aria-labelledby="specialHead">
-      <h2 id="specialHead">Special in the sky</h2>
+      <h2 id="specialHead">Sky highlights</h2>
       <ul class="evs" id="specialList"></ul>
     </section>
   </section>
-
-  <!-- Aurora Radar -->
   <section class="pane" id="paneAur" role="tabpanel" aria-labelledby="tabAur" hidden>
-    <p class="intro" id="aIntro">Estimate your chances of seeing the northern lights. Aurora forecast, cloud cover, darkness and nearby places to watch from.</p>
-
-    <div class="chance">
-      <div class="chanceNum" id="aChance">–</div>
-      <div class="chanceText">
-        <p class="chanceLbl" id="aLbl">Checking the forecast…</p>
-        <p class="note" id="aBest"></p>
-      </div>
+    <div class="auroraMap">
+      <div class="scope"><canvas id="auroraRadar" role="img" aria-label="Aurora forecast within 2,000 km of your location"></canvas></div>
+      <p class="note center" id="aRadarNote"></p>
     </div>
-    <ul class="factors" id="aFactors"></ul>
-
-    <h2>Aurora right now</h2>
-    <div class="scope"><canvas id="auroraRadar" role="img" aria-label="Aurora radar centered on you"></canvas></div>
-    <p class="note center" id="aRadarNote"></p>
-
-    <h2>Kp index</h2>
-    <div class="kp" id="kpChart"></div>
-    <p class="note" id="kpReadout"></p>
-
-    <h2 id="spotsHead">Places to watch from</h2>
-    <ul class="spots" id="spots"></ul>
+    <div class="panel outlook">
+      <h2 id="aIntro">Aurora outlook</h2>
+      <div class="chance">
+        <div class="chanceNum" id="aChance">–</div>
+        <div class="chanceText"><p class="chanceLbl" id="aLbl">Checking the forecast…</p><p class="note" id="aBest"></p></div>
+      </div>
+      <ul class="factors" id="aFactors"></ul>
+      <p class="note">This is a local estimate using NOAA data. The percentage is a guide, not a measured probability.</p>
+      <button class="btn" id="auroraRetry" hidden>Retry forecast</button>
+    </div>
+    <section class="panel activity"><h2>Geomagnetic activity</h2><div class="kp" id="kpChart"></div><p class="note" id="kpReadout"></p></section>
+    <section class="panel places"><h2 id="spotsHead">Places to watch from</h2><ul class="spots" id="spots"></ul></section>
   </section>
-
-  <footer>Sky positions are worked out on your phone. Clouds: Open-Meteo. Aurora: NOAA. Satellites: CelesTrak. Places: OpenStreetMap (Photon, Nominatim).</footer>
-</div>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.4/satellite.min.js"></script>
+</main>
+<footer class="wrap">
+  <p>Sky positions calculated on this device · Weather by Open-Meteo · Aurora by NOAA · Orbits by CelesTrak · Places © OpenStreetMap contributors</p>
+</footer>
 <script src="js/data.js"></script>
-<script src="js/astro.js"></script>
-<script src="js/compass.js"></script>
-<script src="js/sats.js"></script>
-<script src="js/events.js"></script>
-<script src="js/radar.js"></script>
-<script src="js/aurora.js"></script>
-<script src="js/app.js"></script>
+<script src="js/astro.js?v=2"></script>
+<script src="js/compass.js?v=2"></script>
+<script src="js/sats.js?v=2"></script>
+<script src="js/events.js?v=2"></script>
+<script src="js/radar.js?v=2"></script>
+<script src="js/aurora.js?v=2"></script>
+<script src="js/sky-ui.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
+</body>
+</html>

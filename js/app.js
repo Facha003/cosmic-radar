@@ -2,10 +2,10 @@
 const $=id=>document.getElementById(id);
 const HOSTED="https://facha003.github.io/cosmic-radar/"; // GitHub Pages address, opened from the claude.ai copy for location
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const S={lat:40.71,lon:-74.01,tz:"America/New_York",label:"New York",t:Date.now(),live:true,mode:store.get("sky-mode")==="now"?"now":"dark",sel:null,wx:null,win:null,sums:{}};
+const S={lat:40.71,lon:-74.01,tz:"America/New_York",label:"New York",t:Date.now(),live:true,mode:store.get("sky-mode")==="dark"?"dark":"now",sel:null,wx:null,win:null};
 const browserTz=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){return "UTC"}})();
 
-function fmt(t){return new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",timeZone:S.tz}).format(new Date(t))}
+function fmt(t){return new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:S.tz}).format(new Date(t))}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 const DIR8=["north","northeast","east","southeast","south","southwest","west","northwest"];
@@ -26,52 +26,62 @@ for(const x of SIGHTS){
   x.c=x.s.length>1?centroid(x.s):{ra:STARS[x.s[0]][2]*15,dec:STARS[x.s[0]][3]};
   x.br=x.s.slice().sort((a,b)=>STARS[a][4]-STARS[b][4])[0];
 }
-// Planets lost in the Sun's glare are left out
-const inGlare=x=>x.planet&&x.pp.elong<12;
 
-/* location */
+/* Location is a city preview until the visitor makes an explicit choice. */
+let locationRequest=0;
 function initCities(){
-  const sel=$("city");
-  sel.innerHTML='<option value="">Choose a city…</option>'+CITIES.map((c,i)=>`<option value="${i}">${esc(c[0])}</option>`).join("")+'<option value="custom" hidden>Custom location</option>';
-  sel.onchange=()=>{const c=CITIES[+sel.value];if(sel.value!==""&&c){setLoc(c[1],c[2],c[3],c[0]);showChooser(false)}};
+  const sel=$("city"),dialog=$("start");
+  const cities=Array.from(new Map(CITIES.map(c=>[c[0],c])).values()).sort((a,b)=>a[0].localeCompare(b[0]));
+  sel.innerHTML='<option value="">Select a city…</option>'+cities.map((c,i)=>`<option value="${i}">${esc(c[0])}</option>`).join("");
+  sel.onchange=()=>{
+    const c=cities[sel.value];
+    if(c){setLoc(c[1],c[2],c[3],c[0]);dialog.close()}
+  };
   $("coordForm").addEventListener("submit",e=>{
     e.preventDefault();
-    const la=parseFloat($("lat").value),lo=parseFloat($("lon").value);
-    if(!(la>=-90&&la<=90)||!(lo>=-180&&lo<=180)){$("msg").textContent="Latitude must be between −90 and 90, longitude between −180 and 180.";return}
-    setLoc(la,lo,browserTz,`${la.toFixed(2)}°, ${lo.toFixed(2)}°`);showChooser(false);
+    const parse=id=>{const v=$(id).value.trim().replace(",",".");return v?Number(v):NaN};
+    const la=parse("lat"),lo=parse("lon");
+    if(!(la>=-90&&la<=90&&lo>=-180&&lo<=180)){
+      $("msg").textContent="Use a latitude from −90 to 90 and a longitude from −180 to 180.";return;
+    }
+    setLoc(la,lo,browserTz,`${la.toFixed(2)}°, ${lo.toFixed(2)}°`);dialog.close();
   });
-  $("manualBtn").onclick=()=>{$("manual").hidden=false;$("manualBtn").hidden=true};
-  $("changeLoc").onclick=()=>showChooser(true);
-  // Inside the claude.ai frame location is always refused, so point to the hosted copy instead
+  $("changeLoc").onclick=()=>{
+    $("msg").textContent="";sel.value="";
+    $("lat").value=S.lat.toFixed(3);$("lon").value=S.lon.toFixed(3);
+    $("autoLoc").textContent=S.automatic?"Showing "+S.label+" as an example. Choose your location for a local sky.":"Currently showing "+S.label+".";
+    dialog.showModal();
+  };
+  dialog.onclose=()=>{locationRequest++;if($("geo"))$("geo").disabled=false};
   if(window.self!==window.top){
-    if(HOSTED){const a=document.createElement("a");a.className="btn primary big";a.href=HOSTED;a.target="_blank";a.rel="noopener";a.textContent="Open in your browser to use your location";$("geo").replaceWith(a)}
-    else $("geo").hidden=true;
-    $("geoNote").textContent="Or enter a place below.";
-    $("manual").hidden=false;$("manualBtn").hidden=true;
+    const a=document.createElement("a");a.className="btn primary";a.href=HOSTED;a.target="_blank";a.rel="noopener";a.textContent="Open in your browser to use your location";$("geo").replaceWith(a);
     return;
   }
   $("geo").onclick=()=>{
-    if(!navigator.geolocation){$("msg").textContent="This browser can't share your location. Enter a place instead.";return}
-    $("msg").textContent="Finding you…";
+    if(!navigator.geolocation){$("msg").textContent="Location unavailable. Choose a city or enter coordinates.";return}
+    const token=++locationRequest;
+    $("msg").textContent="Finding you…";$("geo").disabled=true;
     navigator.geolocation.getCurrentPosition(p=>{
-      setLoc(p.coords.latitude,p.coords.longitude,browserTz,"Your location");showChooser(false);
+      if(token!==locationRequest||!dialog.open)return;
+      setLoc(p.coords.latitude,p.coords.longitude,browserTz,"Your location");dialog.close();
     },err=>{
-      $("msg").textContent=err.code===1?"Location is off for this site. You can turn it on in your browser settings, or enter a place.":"Couldn't get a fix. Try again or enter a place.";
-      $("manual").hidden=false;$("manualBtn").hidden=true;
+      if(token!==locationRequest||!dialog.open)return;
+      $("geo").disabled=false;
+      $("msg").textContent=err.code===1?"Location is off. Choose a city or enter coordinates.":"Couldn't get a fix. Try again or enter a place.";
     },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
   };
 }
-function showChooser(open){
-  $("start").hidden=!open;$("changeLoc").hidden=open;
-  if(!open)$("msg").textContent="";
+function saveLocation(){
+  if(!S.automatic)store.set("sky-loc",{lat:S.lat,lon:S.lon,tz:S.tz,label:S.label});
 }
-function setLoc(lat,lon,tz,label,quiet){
-  Object.assign(S,{lat,lon,tz,label,sel:null});
-  store.set("sky-loc",{lat,lon,tz,label});
-  const i=CITIES.findIndex(c=>c[0]===label);$("city").value=i>=0?String(i):"custom";
-  $("lat").value=lat.toFixed(2);$("lon").value=lon.toFixed(2);
-  if(!quiet)$("msg").textContent="";
-  computeNight();loadWeather();
+function setLoc(lat,lon,tz,label,automatic=false){
+  Object.assign(S,{lat,lon,tz,label,automatic,sel:null,wx:null,weatherPending:true,live:true});
+  if(S.mode==="preview")S.mode="now";
+  $("where").textContent=label;
+  $("changeLoc").title=automatic?"Preview city · Change location":"Change location";
+  saveLocation();Radar.paints.clear();
+  Aurora.near=null;Aurora.nearKey="";Aurora.seeNow=0;
+  $("quick").scrollTop=0;computeNight();loadWeather();
   if(Aurora.open)Aurora.show();
 }
 
@@ -80,6 +90,8 @@ function showTab(name){
   const aur=name==="aur";
   $("paneSky").hidden=aur;$("paneAur").hidden=!aur;
   $("tabSky").setAttribute("aria-selected",String(!aur));$("tabAur").setAttribute("aria-selected",String(aur));
+  $("tabSky").tabIndex=aur?-1:0;$("tabAur").tabIndex=aur?0:-1;
+  Aurora.open=aur;Radar.lastDraw=0;
   store.set("sky-tab",name);
   if(aur)Aurora.show();
 }
@@ -88,81 +100,61 @@ function showTab(name){
 // Before dark, show the sky as it will be at dusk, unless "Right now" is chosen
 function nowOrDusk(){const n=Date.now();return S.mode==="dark"&&n<S.win.dusk?S.win.dusk:n}
 function computeNight(){
-  const w=nightWindow(Date.now(),S.lat,S.lon,S.tz);S.win=w;
+  const now=Date.now(),w=nightWindow(now,S.lat,S.lon,S.tz);S.win=w;
+  if(S.live)S.start=Math.floor(now/300000)*300000;
   const mid=(w.dusk+w.dawn)/2;
   for(const x of SIGHTS)if(x.planet){x.pp=planetPos(x.planet,mid);x.c={ra:x.pp.ra,dec:x.pp.dec}}
-  S.sums={};
-  for(const x of SIGHTS)S.sums[x.id]=track(x.c.ra,x.c.dec,w,S.lat,S.lon);
   const ph=moonPhase(mid);
   let upCount=0,n=0,rise=null,set=null,prev=null;
   for(let t=w.sunset;t<=w.sunrise;t+=10*60000){const a=moonAltAz(t,S.lat,S.lon).alt;if(t>=w.dusk&&t<=w.dawn){n++;if(a>0)upCount++}if(prev!==null){if(prev<=0&&a>0&&!rise)rise=t;if(prev>0&&a<=0&&!set)set=t}prev=a}
-  Object.assign(S,{phase:ph,moonUp:n?upCount/n:0,moonRise:rise,moonSet:set,t:nowOrDusk(),live:true});
-  const day=new Intl.DateTimeFormat(undefined,{weekday:"long",month:"long",day:"numeric",timeZone:S.tz}).format(new Date(w.dusk));
-  // say which zone the times are in when it isn't the phone's own
-  const zone=S.tz!==browserTz?(new Intl.DateTimeFormat(undefined,{timeZone:S.tz,timeZoneName:"short"}).formatToParts(new Date(w.dusk)).find(p=>p.type==="timeZoneName")||{}).value:null;
-  $("where").textContent=`${S.label} · ${day}`+(zone?` · times in ${zone}`:"");
-  renderAll();
+  Object.assign(S,{phase:ph,moonUp:n?upCount/n:0,moonRise:rise,moonSet:set});
+  if(S.live)S.t=nowOrDusk();
+  renderAll();drawLandscape();
+}
+function renderAtTime(){
+  updateClock();Radar.rebuild();Radar.updateSats();renderQuick();renderFinder();
 }
 function renderAll(){
-  renderConditions();renderSpecial();
-  $("radarTime").textContent=whenLabel();
-  $("modeSeg").hidden=Date.now()>=S.win.dusk;
-  $("modeSeg").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===S.mode)));
-  Radar.rebuild();Radar.updateSats();renderQuick();renderFinder();Aurora.render();
+  renderAtTime();renderConditions();renderSpecial();Aurora.render();
 }
-function whenLabel(){
-  if(Date.now()<S.win.dusk&&S.mode==="dark")return `Sky at dark · ${fmt(S.win.dusk)}`;
-  return `Live · ${fmt(S.t)}`+(Date.now()<S.win.dusk?" · still light out":"");
-}
-
-/* conditions: one line */
 function renderConditions(){
-  const w=S.win;let avg=null;
-  if(S.wx){const dark=S.wx.filter(h=>h.t>=w.dusk&&h.t<=w.dawn);avg=dark.length?dark.reduce((a,h)=>a+h.c,0)/dark.length:null}
+  const w=S.win,rows=(S.wx||[]).filter(h=>h.t>=w.dusk&&h.t<=w.dawn);
+  const avg=rows.length?rows.reduce((a,h)=>a+h.c,0)/rows.length:null;
   const {label,cls}=skyVerdict({quality:w.quality,moonIllum:S.phase.illum,moonUp:S.moonUp,avgCloud:avg});
-  const bits=[w.quality==="full"?`Dark ${fmt(w.dusk)}–${fmt(w.dawn)}`:"Never fully dark tonight"];
-  const ms=S.moonUp<.05?"down all night":S.moonSet&&(!S.moonRise||S.moonSet<S.moonRise)?`sets ${fmt(S.moonSet)}`:S.moonRise?`rises ${fmt(S.moonRise)}`:"up all night";
-  bits.push(`Moon ${Math.round(S.phase.illum*100)}%, ${ms}`);
-  bits.push(avg==null?"Cloud forecast unavailable":avg<15?"Clear":avg<40?"Mostly clear":avg<70?"Partly cloudy":"Cloudy");
-  $("verdict").innerHTML=`<span class="pill ${cls}">${label}</span> <span>${esc(bits.join(" · "))}</span>`;
+  $("verdict").className=cls;
+  $("verdict").textContent=S.weatherPending?"Checking conditions…":label;
+  $("clouds").textContent=avg==null?"—":Math.round(avg)+"%";
+  $("wxStatus").hidden=S.weatherPending||avg!=null;
+  $("moonLight").textContent=Math.round(S.phase.illum*100)+"%";
+  $("moonLight").title=S.phase.name;
+  $("darkLabel").textContent=w.quality==="full"?"Dark hours":w.quality==="none"?"Darkness":"Twilight";
+  $("darkTime").textContent=w.quality==="none"?"None":fmt(w.dusk)+"–"+fmt(w.dawn);
 }
 const validTz=z=>{try{new Intl.DateTimeFormat("en-US",{timeZone:z});return z}catch(e){return null}};
 async function loadWeather(){
-  S.wx=null;
-  const at=`${S.lat},${S.lon}`,ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),7000);
+  S.weatherCtrl?.abort();
+  const ctrl=S.weatherCtrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),8500);
+  S.weatherPending=true;renderConditions();
   let tz=null;
   try{
-    const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.lat.toFixed(3)}&longitude=${S.lon.toFixed(3)}&hourly=cloud_cover&timezone=auto&timeformat=unixtime&forecast_days=3`,{signal:ctrl.signal});
+    const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.lat.toFixed(3)}&longitude=${S.lon.toFixed(3)}&hourly=cloud_cover&timezone=auto&timeformat=unixtime&past_days=1&forecast_days=3`,{signal:ctrl.signal});
     if(!r.ok)throw new Error(r.status);
     const j=await r.json();
-    if(at!==`${S.lat},${S.lon}`)return; // the location changed while this was loading
-    S.wx=j.hourly.time.map((t,i)=>({t:t*1000,c:j.hourly.cloud_cover[i]})).filter(h=>h.c!=null);
+    if(ctrl!==S.weatherCtrl)return;
+    S.wx=j.hourly.time.map((t,i)=>({t:t*1000,c:j.hourly.cloud_cover[i]})).filter(h=>Number.isFinite(h.c)&&h.c>=0&&h.c<=100&&Number.isFinite(h.t));
+    if(!S.wx.length)S.wx=null;
     tz=validTz(j.timezone);
-  }catch(e){if(at!==`${S.lat},${S.lon}`)return;S.wx=null}
+  }catch(e){if(ctrl!==S.weatherCtrl)return;S.wx=null}
   finally{clearTimeout(to)}
-  // The forecast also names the place's own time zone. Use it, so typed-in coordinates (or a phone set to
-  // another zone) still get times, and "tonight", local to the place rather than to the phone.
-  if(tz&&tz!==S.tz){S.tz=tz;store.set("sky-loc",{lat:S.lat,lon:S.lon,tz,label:S.label});computeNight()}
+  S.weatherPending=false;
+  if(tz&&tz!==S.tz){S.tz=tz;saveLocation();computeNight()}
   else{renderConditions();Aurora.render()}
-}
-
-/* quick picks under the radar: famous things up now */
-function upNow(){
-  return SIGHTS.map(x=>({x,p:altaz(x.c.ra,x.c.dec,S.t,S.lat,S.lon)})).filter(o=>o.p.alt>=VIS&&!inGlare(o.x));
-}
-function renderQuick(){
-  const picks=upNow().slice(0,6).map(o=>({sel:{type:"sight",id:o.x.id},n:o.x.n.replace(/,.*$/,"")}));
-  const iss=Radar.sats.find(s=>s.sel.id==="25544"&&s.seen);
-  if(iss)picks.unshift({sel:iss.sel,n:"ISS"});
-  const on=S.sel?`${S.sel.type}:${S.sel.id}`:"";
-  $("quick").innerHTML=picks.length?`<span class="note">Up now:</span>`+picks.map(p=>`<button type="button" class="chip${on===`${p.sel.type}:${p.sel.id}`?" sel":""}" data-t="${p.sel.type}" data-id="${p.sel.id}">${esc(p.n)}</button>`).join(""):"";
-  $("quick").querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>{toggleSel(b.dataset.t,b.dataset.id);if(S.sel)$("finder").scrollIntoView({behavior:reduceMotion()?"auto":"smooth",block:"nearest"})});
 }
 
 /* info card: what it is, how far, visible tonight, and which way to look */
 const selCon=()=>{const s=S.sel;if(!s)return null;if(s.type==="con")return s.id;if(s.type==="star")return STARS[s.id][1];if(s.type==="sight")return SIGHT[s.id].con||null;return null};
 function selRaDec(sel){
-  if(sel.type==="sight")return SIGHT[sel.id].c;
+  if(sel.type==="sight"){const item=SIGHT[sel.id];return item.planet?planetPos(item.planet,S.t):item.c}
   if(sel.type==="con")return CONS[sel.id].c;
   const s=STARS[sel.id];return {ra:s[2]*15,dec:s[3]};
 }
@@ -171,16 +163,24 @@ function selPos(sel){
   const rd=selRaDec(sel);return altaz(rd.ra,rd.dec,S.t,S.lat,S.lon);
 }
 function select(type,id){
-  S.sel={type,id};renderQuick();renderFinder();Radar.lastDraw=0;
+  S.sel={type,id};Radar.rebuild();
+  if(Radar.filter!=="all"&&![...Radar.blips,...Radar.sats].some(b=>Radar.shown(b)&&isSel(b.sel.type,b.sel.id)))Radar.setFilter("all");
+  renderQuick();renderFinder();Radar.lastDraw=0;
+  $("moreBox").open=false;$("finder").querySelector(".detailsScroll").scrollTop=0;
 }
-function deselect(){S.sel=null;renderQuick();renderFinder();Radar.lastDraw=0}
-// Tapping what's already open closes it
+function deselect(){
+  const prev=S.sel;S.sel=null;Radar.rebuild();renderQuick();renderFinder();
+  if(prev){
+    const b=[...$("quick").children].find(x=>x.dataset.key===prev.type+":"+prev.id);
+    (b||$("searchBtn")).focus({preventScroll:true});
+  }
+}
 const isSel=(type,id)=>S.sel&&S.sel.type===type&&S.sel.id===id;
-function toggleSel(type,id){if(isSel(type,id))deselect();else select(type,id)}
 const bestWhere=(alt,az)=>alt>=75?"almost overhead":`${heightWord(alt)} in the ${dir8(az)}`;
 function visTonight(ra,dec){
   const tr=track(ra,dec,S.win,S.lat,S.lon),s=summarize(tr),b=s.best;
   const best=b&&b.alt>=VIS?` Best around ${fmt(b.t)}, ${bestWhere(b.alt,b.az)}.`:"";
+  S.bestTime=bestUpcoming(tr);
   S.tRise=(tr.find(p=>p.t>S.t&&p.alt>=VIS)||{}).t||null;
   switch(s.kind){
     case "all":return "Yes, all night."+best;
@@ -192,6 +192,9 @@ function visTonight(ra,dec){
   }
 }
 function moonVis(){
+  const tr=[];
+  for(let t=S.win.dusk;t<=S.win.dawn;t+=600000)tr.push({t,alt:moonAltAz(t,S.lat,S.lon).alt});
+  S.bestTime=bestUpcoming(tr);
   S.tRise=S.moonRise&&S.moonRise>S.t?S.moonRise:null;
   if(S.moonUp>.95)return "Yes, all night.";
   if(S.moonUp<.05)return "No, it's down during the dark hours tonight.";
@@ -210,24 +213,25 @@ function renderFinder(){
   if(!sel){f.hidden=true;return}
   const k=selCon(),c=k&&CONS[k];
   let kind,name,what,far="",vis,tip="",more="",shape=null;
-  S.tRise=null;
+  S.tRise=null;S.bestTime=null;
   if(sel.type==="sat"){
-    const s=Sats.byId(sel.id);if(!s){S.sel=null;f.hidden=true;return}
+    const s=Sats.byId(sel.id);if(!s){S.sel=null;f.hidden=true;renderQuick();return}
     kind="Satellite";name=s.name;
     what=s.info?s.info.what:/rocket stage$/.test(s.name)?"A used rocket stage still circling Earth.":"A satellite. You see it because it reflects sunlight.";
     tip="Satellites look like steady stars gliding across the sky. They fade out when they pass into Earth's shadow.";
     const pass=Sats.nextPass(s,Math.max(Date.now(),S.win.sunset));S.tRise=pass?pass.start:null;
+    S.bestTime=pass?.maxT;
     vis=pass?`Yes. Next visible pass at ${fmt(pass.start)}: it appears in the ${dir8(pass.startAz)}, climbs to ${Math.round(pass.max)}° in the ${dir8(pass.maxAz)} and fades in the ${dir8(pass.endAz)}.`:"No visible passes tonight from here.";
   }else if(sel.type==="moon"){
     kind=`Moon · ${S.phase.name}`;name="The Moon";
     what=`Earth's only natural satellite, ${Math.round(S.phase.illum*100)}% lit tonight.`;
     far="About 384,000 km. Its light reaches you in just over a second.";vis=moonVis();
   }else if(sel.type==="sight"&&SIGHT[sel.id].planet){
-    const x=SIGHT[sel.id],pp=x.pp,near=nearby(x.c,22),min=pp.dist*8.317;
+    const x=SIGHT[sel.id],pp=planetPos(x.planet,S.t),near=nearby(pp,22),min=pp.dist*8.317;
     kind="Planet";name=x.n;what=PLANET_WHAT[x.planet];tip=x.tip;more=morePlanet(x);
     far=`${Math.round(pp.dist*149.6).toLocaleString()} million km. The sunlight you see bounced off it ${min<90?`${Math.round(min)} minutes`:`${(min/60).toFixed(1)} hours`} ago.`;
     vis=pp.elong<12?"No, it's too close to the Sun to see right now.":visTonight(x.c.ra,x.c.dec);
-    shape={center:x.c,lines:[],faint:near.lines,ids:near.ids,ring:[],label:near.label,extra:[{ra:x.c.ra,dec:x.c.dec,name:x.n,color:PCOL[x.planet]}]};
+    shape={center:pp,lines:[],faint:near.lines,ids:near.ids,ring:[],label:near.label,extra:[{ra:pp.ra,dec:pp.dec,name:x.n,color:PCOL[x.planet]}]};
   }else if(sel.type==="sight"){
     const x=SIGHT[sel.id],one=x.s.length===1?x.s[0]:null;
     kind=x.kind+(c?` in ${c.n}`:"");name=x.n;vis=visTonight(x.c.ra,x.c.dec);
@@ -243,14 +247,22 @@ function renderFinder(){
     shape={center:c.c,lines:c.l,ring:[sel.id],label:[sel.id,c.br]};
   }
   f.hidden=false;
+  if(S.win.quality==="none")vis="The sky stays bright tonight.";
+  const jump=$("jumpBest");
+  jump.hidden=!S.bestTime||S.bestTime>S.start+24*hourMs||S.win.quality==="none";
+  if(!jump.hidden)jump.textContent="Show on radar at "+fmt(S.bestTime);
   $("fKind").textContent=kind;$("fName").textContent=name;$("fWhat").textContent=what;$("fVis").textContent=vis;$("fFar").textContent=far;
   $("fTip").textContent=tip;
   $("moreBox").hidden=!more;$("fMore").innerHTML=more;
   $("fMore").querySelectorAll("[data-star]").forEach(b=>b.onclick=()=>select("star",b.dataset.star));
   $("fMore").querySelectorAll("[data-con]").forEach(b=>b.onclick=()=>select("con",b.dataset.con));
   S.tpSat=null;
-  if(sel.type==="sat"){updateSatLive();return}
+  if(sel.type==="sat"){$("dial").removeAttribute("hidden");updateSatLive();return}
   S.tp=selPos(sel);
+  if(sel.type==="sight"&&SIGHT[sel.id].planet&&planetPos(SIGHT[sel.id].planet,S.t).elong<12){
+    S.tp=null;$("dial").setAttribute("hidden","");$("fSay").textContent="Too close to the Sun";$("fDegrees").textContent="";$("fUp").textContent="";$("fistNote").hidden=true;$("shapeFig").hidden=true;return;
+  }
+  $("dial").removeAttribute("hidden");
   drawDial();S.say=null;updateHeading();
   const above=S.tp.alt>0&&shape;
   $("shapeFig").hidden=!above;
@@ -260,7 +272,7 @@ function renderFinder(){
 function updateSatLive(){
   const s=Sats.byId(S.sel.id),p=s&&Sats.look(s,satTime());if(!p)return;
   const seen=p.lit&&sunAltAt(satTime())<-6;
-  $("fFar").textContent=`${Math.round(p.range).toLocaleString()} km away, ${Math.round(p.height)} km above Earth.`+(p.alt>0?(seen?" Visible right now.":p.lit?" Up now, but the sky is too bright to see it.":" Up now, but in Earth's shadow."):"");
+  $("fFar").textContent=`${Math.round(p.range).toLocaleString()} km away, ${Math.round(p.height)} km above Earth.`+(p.alt>0?(seen?" Sunlit at "+fmt(satTime())+".":p.lit?" The sky is too bright to see it.":" In Earth's shadow."):"");
   $("shapeFig").hidden=true;
   S.tp=p;
   if(S.tpSat!==S.sel.id){S.tpSat=S.sel.id;drawDial();S.say=null}
@@ -288,7 +300,7 @@ function updateHeading(){
   document.querySelectorAll("#dial .lbl").forEach(t=>t.setAttribute("transform",`rotate(${h||0} ${t.dataset.x} ${t.dataset.y})`));
   $("facing").toggleAttribute("hidden",h==null);
   let say,up,on=false;
-  if(p.alt<0){say="Below the horizon right now";up=S.tRise?`It comes up after ${fmt(S.tRise)}.`:"It doesn't get high enough to see tonight."}
+  if(p.alt<0){say="Below the horizon";up=S.tRise&&S.tRise>S.t?`It comes up after ${fmt(S.tRise)}.`:"Try another time on the radar."}
   else if(p.alt>=75){say="Look straight up";up="It's almost directly above you."}
   else{
     if(h==null)say=`Face ${dir8(p.az)}`;
@@ -297,6 +309,7 @@ function updateHeading(){
     up=`Then look up about ${f} fist${f>1?"s":""} above the horizon.`;
   }
   if(say!==S.say){S.say=say;$("fSay").textContent=say;$("fSay").classList.toggle("on",on)}
+  $("fDegrees").textContent=fmt(S.t)+" · "+Math.round(p.alt)+"° alt · "+(Math.round(p.az)%360)+"° az";
   $("fUp").textContent=up;
   $("fistNote").hidden=p.alt<0||p.alt>=75;
 }
@@ -337,7 +350,7 @@ function shapeSvg(o,name){
     if(o.label.includes(id))g+=`<text x="${(+x+r+(o.ring.includes(id)?8:4)).toFixed(1)}" y="${(+y+4).toFixed(1)}" fill="var(--fg)" font-size="12" font-family="var(--body)">${esc(s[0].replace(/ \(M\d+\)/,""))}</text>`;
   }
   for(const e of ex)g+=`<circle cx="${X(e.q)}" cy="${Y(e.q)}" r="5.5" fill="${e.color}"/><text x="${(+X(e.q)+10).toFixed(1)}" y="${(+Y(e.q)+4).toFixed(1)}" fill="var(--lock)" font-size="13" font-weight="700" font-family="var(--body)">${esc(e.name)}</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)} as it looks right now">${g}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)} as it looks at ${fmt(S.t)}">${g}</svg>`;
 }
 
 /* more about it (closed by default) */
@@ -379,33 +392,77 @@ function moreSight(x){
 /* compass: phones only. Turns both radars and the dial with you. */
 function initCompass(){
   if(!Compass.supported()||!matchMedia("(pointer: coarse)").matches)return;
-  Compass.onChange=()=>{updateHeading();Radar.lastDraw=0;Aurora.lastDraw=0};
-  let started=false;
-  const go=async()=>{
-    if(started)return;started=true;
-    const r=await Compass.start();
-    if(r==="ok"){$("radarNote").textContent="The top of the radar is the way your phone points. Tap a blip.";Aurora.render()}
-    else if(r==="denied")$("compassNote").textContent="Compass access is off, so north stays at the top.";
+  const button=$("compassBtn");button.hidden=false;
+  let active=false;
+  Compass.onChange=()=>{
+    if(!active){Compass.heading=null;return}
+    updateHeading();Radar.lastDraw=0;Aurora.lastDraw=0;
+    if(Compass.heading!=null)$("compassNote").textContent="Radar follows your phone. Tap the compass again for north up.";
   };
-  // iPhone only allows the compass after a tap, so ask on the first one; elsewhere start right away
-  if(typeof DeviceOrientationEvent.requestPermission==="function"){addEventListener("pointerup",go,{once:true});addEventListener("touchend",go,{once:true})}
-  else go();
+  button.onclick=async()=>{
+    if(active){
+      Compass.stop();active=false;
+      button.setAttribute("aria-pressed","false");setTool("compassBtn","Enable compass","compass");
+      $("compassNote").textContent="";updateHeading();Radar.lastDraw=Aurora.lastDraw=0;Aurora.render();return;
+    }
+    active=true;button.disabled=true;
+    const r=await Compass.start();
+    button.disabled=false;active=r==="ok";
+    if(!active){
+      Compass.stop();
+      $("compassNote").textContent=r==="denied"?"Compass permission denied. North stays up.":"No heading detected. North stays up.";
+    }else setTool("compassBtn","Keep north up","compass");
+    button.setAttribute("aria-pressed",String(active));Aurora.render();
+  };
 }
 
-/* boot */
-initCities();initCompass();Radar.init();Aurora.init();
+/* Boot */
+initCities();initCompass();Radar.init();Aurora.init();initSkyUI();
 $("tabSky").onclick=()=>showTab("sky");$("tabAur").onclick=()=>showTab("aur");
+document.querySelector(".tabs").onkeydown=e=>{
+  if(!["ArrowRight","ArrowLeft","Home","End"].includes(e.key))return;
+  e.preventDefault();
+  const sky=e.key==="Home"||(e.key!=="End"&&$("paneSky").hidden);
+  showTab(sky?"sky":"aur");$(sky?"tabSky":"tabAur").focus();
+};
 $("fClose").onclick=deselect;
-addEventListener("keydown",e=>{if(e.key==="Escape"&&S.sel)deselect()});
-$("modeSeg").querySelectorAll("button").forEach(b=>b.onclick=()=>{S.mode=b.dataset.mode;store.set("sky-mode",S.mode);S.t=nowOrDusk();S.live=true;renderAll()});
-$("redBtn").onclick=()=>{const on=document.documentElement.classList.toggle("red");$("redBtn").setAttribute("aria-pressed",String(on));store.set("sky-red",on)};
+addEventListener("keydown",e=>{
+  if(e.key!=="Escape"||document.querySelector("dialog[open]")||$("paneSky").hidden)return;
+  if(document.body.classList.contains("focus"))focusRadar(false);
+  else if(S.sel)deselect();
+  else if(!$("searchBox").hidden){setSearch(false);$("searchBtn").focus()}
+});
+$("redBtn").onclick=()=>{
+  const on=document.documentElement.classList.toggle("red");
+  $("redBtn").setAttribute("aria-pressed",String(on));store.set("sky-red",on);
+};
 if(store.get("sky-red")){document.documentElement.classList.add("red");$("redBtn").setAttribute("aria-pressed","true")}
 const saved=store.get("sky-loc");
-if(saved&&typeof saved.lat==="number"){setLoc(saved.lat,saved.lon,saved.tz||browserTz,saved.label||"Saved location",true);showChooser(false)}
-else{const c=CITIES.find(c=>c[3]===browserTz)||CITIES[0];setLoc(c[1],c[2],c[3],c[0],true);store.set("sky-loc",null);showChooser(true)}
+if(saved&&Number.isFinite(saved.lat)&&Number.isFinite(saved.lon)&&Math.abs(saved.lat)<=90&&Math.abs(saved.lon)<=180)
+  setLoc(saved.lat,saved.lon,validTz(saved.tz)||browserTz,saved.label||"Saved location");
+else{
+  const c=CITIES.find(c=>c[3]===browserTz)||CITIES[0];setLoc(c[1],c[2],c[3],c[0],true);
+}
 if(store.get("sky-tab")==="aur")showTab("aur");
-// Keep the sky current while the page is open
-setInterval(()=>{if(S.live&&!document.hidden){S.t=nowOrDusk();renderAll()}},30000);
-loadAurora();setInterval(loadAurora,30*60000);
-Sats.load().then(()=>{Radar.updateSats();renderSpecial();renderQuick()});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S.live)computeNight()});
+
+function refreshSky(){
+  if(document.hidden)return;
+  const now=Date.now();
+  if(now>S.win.dawn||now-S.start>=24*hourMs){
+    if(!S.live&&now-S.start>=24*hourMs){S.live=true;S.mode="now"}
+    computeNight();loadWeather();
+  }else if(S.live){
+    S.start=Math.floor(now/300000)*300000;S.t=nowOrDusk();renderAll();
+  }
+  if(Aurora.open&&now-Aurora.ovAt>15*60000)Aurora.loadOvation();
+}
+setInterval(refreshSky,30000);
+setInterval(()=>{if(!document.hidden){loadWeather();loadAurora()}},30*60000);
+loadAurora();
+Sats.pending=true;
+async function loadOrbits(){
+  try{await Sats.load()}finally{Sats.pending=false;Radar.updateSats();renderSpecial();renderQuick()}
+}
+if(typeof satellite!=="undefined"||document.readyState==="complete")loadOrbits();
+else addEventListener("load",loadOrbits,{once:true});
+document.addEventListener("visibilitychange",refreshSky);

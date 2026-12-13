@@ -1,84 +1,85 @@
-/* ---------- Radar scopes ---------- */
-// A real scope: one turn every 5 s, and the phosphor fades to nothing before the beam comes round again
-const SWEEP_MS=5000,PERSIST_MS=1500,RG="61,255,168"; // radar green as r,g,b for alpha work
-const TAU=Math.PI*2,FRAME_MS=33; // ~30 fps is plenty for the sweep and easier on the battery
+/* The scan highlights real positions. Faint targets and labels stay visible between passes. */
+const SWEEP_MS=8500,RG="113,255,194";
+const TAU=Math.PI*2,FRAME_MS=33;
 const reduceMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
-// Animate a scope only while it's on screen
 function watchOnScreen(scope,cv){
   scope.onScreen=true;
-  if("IntersectionObserver" in window)new IntersectionObserver(es=>{scope.onScreen=es[0].isIntersecting;if(scope.onScreen)scope.lastDraw=0}).observe(cv);
+  if("IntersectionObserver" in window)new IntersectionObserver(es=>{
+    scope.onScreen=es[0].isIntersecting;if(scope.onScreen)scope.lastDraw=0;
+  }).observe(cv);
 }
-
-// Fit a square canvas to its box at device resolution
 function sizeCanvas(cv){
-  const w=Math.round(Math.min(cv.parentElement.clientWidth,480)),dpr=window.devicePixelRatio||1;
-  if(cv._w!==w||cv._dpr!==dpr){cv.width=w*dpr;cv.height=w*dpr;cv.style.width=w+"px";cv.style.height=w+"px";cv._w=w;cv._dpr=dpr}
+  const w=Math.max(100,cv.clientWidth),dpr=Math.min(2,window.devicePixelRatio||1);
+  if(cv._w!==w||cv._dpr!==dpr){cv.width=cv.height=Math.round(w*dpr);cv._w=w;cv._dpr=dpr}
   const ctx=cv.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);
   return {ctx,w};
 }
-// Screen angle is clockwise from the top; canvas angles start at 3 o'clock
 const canvasAngle=a=>a-Math.PI/2;
-// Time since the beam last passed a bearing, in ms
-const sweptAgo=(sweep,ang)=>(((sweep-ang)%TAU+TAU)%TAU)/TAU*SWEEP_MS;
-// Phosphor brightness left at a bearing: 1 just painted, gone well before the next pass.
-// Without motion (reduced-motion setting) everything shows steadily instead.
-function glow(sweep,ang){
-  if(sweep==null)return .8;
-  const g=Math.exp(-sweptAgo(sweep,ang)/PERSIST_MS);
-  return g<.02?0:g;
+const glow=(sweep,a)=>sweep==null?.65:.28+.72*Math.exp(-((sweep-a+TAU*2)%TAU)*1.6);
+const faceRadius=w=>w/2-(w<440?29:38);
+function circle(ctx,x,y,r,fill){
+  ctx.fillStyle=fill;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();
 }
-// One return: a short arc at the target's range, smeared across the beam width.
-// It flashes white-hot when painted, then settles into green afterglow.
-function drawReturn(ctx,c,x,y,size,g,age){
-  const dx=x-c,dy=y-c,r=Math.hypot(dx,dy),a=Math.atan2(dy,dx),half=1*D2R+size/Math.max(r,20);
-  const hot=age<150?1-age/150:0,col=hot?`${Math.round(61+170*hot)},255,${Math.round(168+80*hot)}`:RG;
-  ctx.lineCap="round";
-  for(const [lw,al] of [[size*2.4,.22],[size,1]]){
-    ctx.lineWidth=lw;ctx.strokeStyle=`rgba(${col},${(g*al).toFixed(3)})`;ctx.beginPath();
-    if(r<4)ctx.arc(x,y,.5,0,TAU);else ctx.arc(c,c,r,a-half,a+half);
-    ctx.stroke();
-  }
+function strokeCircle(ctx,x,y,r,color){
+  ctx.strokeStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.stroke();
 }
-
-// Scope face: background, rings, ticks, cardinal letters and the sweep. Returns the sweep angle or null.
 function drawScope(ctx,w,R,o){
-  const c=w/2;
+  const c=w/2,small=w<440,aur=!!o.aur,ink=aur?RG:"164,147,255";
+  const tint=(a)=>'rgba('+ink+','+a+')';
   ctx.clearRect(0,0,w,w);
-  const g=ctx.createRadialGradient(c,c,0,c,c,R);
-  g.addColorStop(0,"#07301f");g.addColorStop(.7,"#04170f");g.addColorStop(1,"#020a07");
-  ctx.fillStyle=g;ctx.beginPath();ctx.arc(c,c,R,0,TAU);ctx.fill();
+  const bg=ctx.createRadialGradient(c,c,R*.1,c,c,R);
+  bg.addColorStop(0,aur?"#0b2930":"#181f42");
+  bg.addColorStop(.78,aur?"#0a1d29":"#111831");
+  bg.addColorStop(1,aur?"#0e2932":"#191d3a");
+  circle(ctx,c,c,R,bg);
   ctx.lineWidth=1;
+  // Altitude rings, compass spokes, and outer bearing ticks
   for(const ring of o.rings){
-    ctx.strokeStyle=`rgba(${RG},${ring.strong?.55:.2})`;ctx.setLineDash(ring.dash?[4,5]:[]);
-    ctx.beginPath();ctx.arc(c,c,ring.r,0,TAU);ctx.stroke();
-    if(ring.label){ctx.setLineDash([]);ctx.fillStyle=`rgba(${RG},.6)`;ctx.font="10px 'IBM Plex Mono', monospace";ctx.textAlign="left";ctx.fillText(ring.label,c+4,c-ring.r+12)}
+    ctx.setLineDash(ring.dash?[3,5]:[]);
+    strokeCircle(ctx,c,c,ring.r,tint(ring.strong?.65:.31));
+    if(ring.label){
+      ctx.font=(small?"9":"11")+"px monospace";ctx.textAlign="left";
+      ctx.fillStyle=aur?"#abdecd":"#97a0c8";ctx.fillText(ring.label,c+5,c-ring.r-4);
+    }
   }
   ctx.setLineDash([]);
-  ctx.strokeStyle=`rgba(${RG},.14)`;ctx.beginPath();ctx.moveTo(c-R,c);ctx.lineTo(c+R,c);ctx.moveTo(c,c-R);ctx.lineTo(c,c+R);ctx.stroke();
-  for(let a=0;a<360;a+=10){
-    const t=(a-o.rot)*D2R,L=a%90===0?10:a%30===0?6:3;
-    ctx.strokeStyle=`rgba(${RG},${a%90===0?.8:.4})`;ctx.beginPath();
-    ctx.moveTo(c+Math.sin(t)*R,c-Math.cos(t)*R);ctx.lineTo(c+Math.sin(t)*(R-L),c-Math.cos(t)*(R-L));ctx.stroke();
+  for(let a=0;a<360;a+=45){
+    const A=(a-o.rot)*D2R,dx=Math.sin(A),dy=-Math.cos(A);
+    ctx.strokeStyle=tint(a%90===0?.24:.15);
+    ctx.beginPath();ctx.moveTo(c,c);ctx.lineTo(c+dx*R,c+dy*R);ctx.stroke();
   }
-  ctx.strokeStyle=`rgba(${RG},.75)`;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(c,c,R,0,TAU);ctx.stroke();
-  ctx.font="600 14px 'Chakra Petch', sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
-  for(const [l,a] of [["N",0],["E",90],["S",180],["W",270]]){
-    const t=(a-o.rot)*D2R;ctx.fillStyle=l==="N"?`rgb(${RG})`:"rgba(216,236,230,.75)";
-    ctx.fillText(l,c+Math.sin(t)*(R-22),c-Math.cos(t)*(R-22));
+  strokeCircle(ctx,c,c,R,tint(.67));strokeCircle(ctx,c,c,R+11,tint(.19));
+  for(let a=0;a<360;a+=2){
+    const A=(a-o.rot)*D2R,dx=Math.sin(A),dy=-Math.cos(A),L=a%30===0?10:a%10===0?7:4;
+    ctx.strokeStyle=tint(a%30===0?.85:a%10===0?.56:.29);
+    ctx.beginPath();ctx.moveTo(c+dx*(R+2),c+dy*(R+2));ctx.lineTo(c+dx*(R+L),c+dy*(R+L));ctx.stroke();
+  }
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  for(let a=0;a<360;a+=45){
+    const t=(a-o.rot)*D2R,L=R+(small?21:26),major=a%90===0;
+    ctx.font=(major?(small?"600 13":"600 15"):(small?"10":"11"))+"px Inter, sans-serif";
+    ctx.fillStyle=a===0?tint(1):major?"#d6d8f0":"#8f97bb";
+    ctx.fillText(DIRS_S[a/22.5],c+Math.sin(t)*L,c-Math.cos(t)*L);
   }
   ctx.textBaseline="alphabetic";
   if(o.now==null)return null;
-  // Sweep: a bright leading edge with a fading phosphor wedge behind it
-  const s=(o.now%SWEEP_MS)/SWEEP_MS*TAU,N=36,span=1.1;
-  for(let i=0;i<N;i++){
-    const a1=s-(i+1)*span/N,a2=s-i*span/N,al=.32*Math.pow(1-i/N,2);
-    ctx.fillStyle=`rgba(${RG},${al.toFixed(3)})`;ctx.beginPath();ctx.moveTo(c,c);ctx.arc(c,c,R,canvasAngle(a1),canvasAngle(a2));ctx.closePath();ctx.fill();
+  const s=o.now%SWEEP_MS/SWEEP_MS*TAU,span=1.35;
+  ctx.save();
+  if(ctx.createConicGradient){
+    const beam=ctx.createConicGradient(canvasAngle(s)-span,c,c);
+    beam.addColorStop(0,tint(0));beam.addColorStop(span*.64/TAU,tint(.1));
+    beam.addColorStop(span/TAU,tint(.39));beam.addColorStop((span+.001)/TAU,tint(0));
+    circle(ctx,c,c,R,beam);
+  }else{
+    for(let i=0;i<56;i++){
+      ctx.fillStyle=tint(.38*(1-i/56)**2);ctx.beginPath();ctx.moveTo(c,c);
+      ctx.arc(c,c,R,canvasAngle(s-(i+1)*span/56),canvasAngle(s-i*span/56));ctx.fill();
+    }
   }
-  ctx.save();ctx.shadowColor=`rgb(${RG})`;ctx.shadowBlur=10;ctx.strokeStyle=`rgba(${RG},.95)`;ctx.lineWidth=2;
+  ctx.shadowColor=tint(1);ctx.shadowBlur=9;ctx.strokeStyle=aur?"#9bffda":"#d5c9ff";ctx.lineWidth=1.6;
   ctx.beginPath();ctx.moveTo(c,c);ctx.lineTo(c+Math.sin(s)*R,c-Math.cos(s)*R);ctx.stroke();ctx.restore();
   return s;
 }
-
 /* ---------- Cosmic Radar ---------- */
 const Radar={
   filter:"all",blips:[],lines:[],sats:[],paints:new Map(),lastSweep:null,hits:[],lastSat:0,lastDraw:0,
@@ -86,11 +87,16 @@ const Radar={
     this.cv=$("radar");watchOnScreen(this,this.cv);
     this.cv.addEventListener("click",e=>this.tap(e));
     $("filters").querySelectorAll("button").forEach(b=>b.onclick=()=>{
-      this.filter=b.dataset.f;
-      $("filters").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
-      this.lastDraw=0;
+      if(!$("searchBox").hidden)setSearch(false);
+      if(S.sel)deselect();
+      this.setFilter(b.dataset.f);
     });
     requestAnimationFrame(t=>this.frame(t));
+  },
+  setFilter(f){
+    this.filter=f;
+    $("filters").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(f===x.dataset.f)));
+    this.lastDraw=0;$("quick").scrollTop=0;renderQuick();
   },
   // Everything except satellites, placed for the time on show
   rebuild(){
@@ -101,20 +107,19 @@ const Radar={
     for(const k in CONS)for(const [a,b] of CONS[k].l)if(pos[a].alt>-3||pos[b].alt>-3)lines.push({k,a:pos[a],b:pos[b]});
     for(const id in STARS){
       const s=STARS[id],p=pos[id],deep=isDeep(id),sg=single.get(id);
-      if(p.alt<0||(!deep&&s[4]>3.2&&!sg))continue;
-      out.push({cat:"star",alt:p.alt,az:p.az,deep,mag:deep?3:s[4],color:deep?"#9fb3d9":SPC[s[5][0]]||"#fff",
+      out.push({cat:"star",faint:!deep&&s[4]>3.2&&!sg,alt:p.alt,az:p.az,deep,mag:deep?3:s[4],color:deep?"#9fb3d9":SPC[s[5][0]]||"#ffffff",
         name:sg?sg.n.replace(/,.*$/,""):s[0].replace(/ \(M\d+\)/,""),rank:sg?fame.get(sg.id):99,sel:sg?{type:"sight",id:sg.id}:{type:"star",id}});
     }
-    for(const x of SIGHTS)if(!x.planet&&x.s.length>1){const p=altaz(x.c.ra,x.c.dec,t,S.lat,S.lon);if(p.alt>0)out.push({cat:"con",pattern:true,alt:p.alt,az:p.az,name:x.n,rank:fame.get(x.id),sel:{type:"sight",id:x.id}})}
-    for(const k in CONS){const c=CONS[k],p=altaz(c.c.ra,c.c.dec,t,S.lat,S.lon);if(p.alt>0)out.push({cat:"con",alt:p.alt,az:p.az,name:c.n,rank:300,sel:{type:"con",id:k}})}
+    for(const x of SIGHTS)if(!x.planet&&x.s.length>1){const p=altaz(x.c.ra,x.c.dec,t,S.lat,S.lon);out.push({cat:"con",pattern:true,alt:p.alt,az:p.az,name:x.n,rank:fame.get(x.id),sel:{type:"sight",id:x.id}})}
+    for(const k in CONS){const c=CONS[k],p=altaz(c.c.ra,c.c.dec,t,S.lat,S.lon);out.push({cat:"con",alt:p.alt,az:p.az,name:c.n,rank:300,sel:{type:"con",id:k}})}
     for(const x of SIGHTS)if(x.planet){
-      const pp=planetPos(x.planet,t);if(pp.elong<12)continue;
+      const pp=planetPos(x.planet,t);
       const p=altaz(pp.ra,pp.dec,t,S.lat,S.lon);
-      if(p.alt>0)out.push({cat:"planet",alt:p.alt,az:p.az,name:x.n,rank:fame.get(x.id),color:PCOL[x.planet],sel:{type:"sight",id:x.id}});
+      out.push({cat:"planet",alt:p.alt,az:p.az,name:x.n,glare:pp.elong<12,rank:fame.get(x.id),color:PCOL[x.planet],sel:{type:"sight",id:x.id}});
     }
     const m=moonAltAz(t,S.lat,S.lon);
-    if(m.alt>0)out.push({cat:"planet",moon:true,alt:m.alt,az:m.az,name:"Moon",rank:-1,color:"#efe7cf",sel:{type:"moon",id:"moon"}});
-    this.blips=out;this.lines=lines;this.lastDraw=0;
+    out.push({cat:"planet",moon:true,alt:m.alt,az:m.az,name:"Moon",rank:-1,color:"#efe7cf",sel:{type:"moon",id:"moon"}});
+    this.catalog=out;this.blips=out.filter(b=>b.alt>=0&&!b.glare&&(!b.faint||isSel(b.sel.type,b.sel.id)));this.lines=lines;this.lastDraw=0;
   },
   // Satellites move fast, so they're placed every second
   updateSats(){
@@ -130,7 +135,7 @@ const Radar={
   },
   shown(b){
     const f=this.filter;
-    if(f==="all")return !(b.cat==="con"&&!b.pattern);
+    if(f==="all")return !(b.cat==="con"&&!b.pattern)||isSel(b.sel.type,b.sel.id);
     return b.cat===f;
   },
   labeled(b,topIds){
@@ -142,115 +147,124 @@ const Radar={
   frame(now){
     requestAnimationFrame(t=>this.frame(t));
     if(document.hidden||$("paneSky").hidden||!this.onScreen)return;
-    const still=reduceMotion();
-    if(now-this.lastSat>1000){this.lastSat=now;this.updateSats();if(still)this.lastDraw=0}
-    if(still?this.lastDraw:now-this.lastDraw<FRAME_MS)return;
-    this.lastDraw=now;this.draw(still?null:now);
-  },
-  // Return strength: how big and bright each kind of target paints
-  echo(b){
-    if(b.moon)return [7,1];
-    if(b.cat==="planet")return [5,1];
-    if(b.cat==="sat")return [3,b.seen?1:.45];
-    if(b.cat==="con")return [4,b.pattern?.5:.35];
-    if(b.deep)return [6,.35];
-    return [Math.max(1.6,4.2-.8*b.mag),Math.min(1,.5+.25*(2-b.mag))];
+    if(now-this.lastSat>1000&&S.live&&satTime()!==S.win.dusk){
+      this.lastSat=now;this.updateSats();
+      if(this.paused)this.lastDraw=0;
+      if(!S.sel&&this.sats.length&&now-(this.lastList||0)>4000){
+        this.lastList=now;renderQuick();
+      }
+    }
+    if(this.paused?this.lastDraw:now-this.lastDraw<FRAME_MS)return;
+    this.lastDraw=now;this.draw(this.paused?null:now);
   },
   draw(now){
-    const {ctx,w}=sizeCanvas(this.cv),c=w/2,R=c-6,rot=Compass.heading||0;
-    const sweep=drawScope(ctx,w,R,{rot,now,rings:[{r:R*60/90,dash:true,label:"30°"},{r:R*30/90,dash:true,label:"60°"}]});
+    const {ctx,w}=sizeCanvas(this.cv),c=w/2,R=faceRadius(w),rot=Compass.heading||0,small=w<440;
+    const sweep=drawScope(ctx,w,R,{rot,now,rings:[
+      {r:R/3,label:"60°"},{r:2*R/3,label:"30°"},{r:R*.5,dash:true},{r:5*R/6,dash:true}
+    ]});
     const xy=(alt,az)=>{const t=(az-rot)*D2R,r=(90-alt)/90*R;return [c+Math.sin(t)*r,c-Math.cos(t)*r,t]};
-    // Did the beam cross this bearing since the last frame?
-    const last=this.lastSweep,crossed=ang=>{
-      if(sweep==null||last==null)return false;
-      const span=((sweep-last)%TAU+TAU)%TAU,d=((ang-last)%TAU+TAU)%TAU;
-      return d>0&&d<=span;
-    };
-    this.lastSweep=sweep;
     ctx.save();ctx.beginPath();ctx.arc(c,c,R,0,TAU);ctx.clip();
-    // constellation outlines glow only as the beam passes
     if(this.filter==="all"||this.filter==="con"){
-      ctx.lineWidth=1;
-      for(const l of this.lines){
-        const [x1,y1]=xy(l.a.alt,l.a.az),[x2,y2]=xy(l.b.alt,l.b.az),mx=(x1+x2)/2,my=(y1+y2)/2;
-        const g=glow(sweep,Math.atan2(mx-c,c-my))*(this.filter==="con"?.55:.3);
-        if(g<.01)continue;
-        ctx.strokeStyle=`rgba(${RG},${g.toFixed(3)})`;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+      ctx.lineWidth=this.filter==="con"?1.35:1;
+      for(const line of this.lines){
+        const [x,y]=xy(line.a.alt,line.a.az),[u,v]=xy(line.b.alt,line.b.az);
+        ctx.strokeStyle=line.k===selCon()?"#ffcf8d":this.filter==="con"?"#b6a8ffad":"#a2abf55e";
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();
+        if(this.filter==="con"){circle(ctx,x,y,1.8,"#e5ddff");circle(ctx,u,v,1.8,"#e5ddff")}
       }
     }
     const all=[...this.blips,...this.sats].filter(b=>this.shown(b));
-    const top=new Set(all.filter(b=>b.cat!=="planet"&&b.cat!=="sat"&&b.rank<99).sort((a,b)=>a.rank-b.rank).slice(0,9));
-    this.hits=[];const labels=[],seenSats=new Set();
+    const top=new Set(all.filter(b=>b.cat!=="planet"&&b.cat!=="sat"&&b.rank<99)
+      .sort((a,b)=>a.rank-b.rank).slice(0,small?6:11));
+    const labels=[],satIds=new Set();
+    this.hits=[];
     for(const b of all){
-      const [x,y,ang]=xy(b.alt,b.az),[size,str]=this.echo(b);
-      this.hits.push({x,y,b});
+      const [x,y,ang]=xy(b.alt,b.az),g=glow(sweep,ang);
+      const sel=isSel(b.sel.type,b.sel.id),marked=sel||this.labeled(b,top);
+      const hit={x,y,b,sel};this.hits.push(hit);
+      if(marked)labels.push(hit);
+      const k=small?.8:1;
       if(b.cat==="sat"){
-        // moving targets: painted where they are when the beam crosses, older paints stay as fading history dots
-        const id=b.sel.id;seenSats.add(id);
-        let hist=this.paints.get(id);if(!hist)this.paints.set(id,hist=[]);
-        if(crossed(ang)){hist.push({x,y,t:now,ang});if(hist.length>4)hist.shift()}
-        hist.forEach((p,i)=>{
-          const age=now-p.t,newest=i===hist.length-1;
-          const g=sweep==null?.8:Math.exp(-age/(newest?PERSIST_MS:8000))*(newest?1:.35);
-          if(g>.02)drawReturn(ctx,c,p.x,p.y,newest?size:1.6,g*str,newest?age:1e9);
-          if(newest&&g>.2&&this.labeled(b,top))labels.push({x:p.x,y:p.y,b,a:g});
-        });
-        if(sweep==null){drawReturn(ctx,c,x,y,size,.8*str,1e9);if(this.labeled(b,top))labels.push({x,y,b,a:.8})}
-        continue;
+        satIds.add(b.sel.id);
+        let trail=this.paints.get(b.sel.id)||[];
+        if(sweep!=null&&S.live&&S.mode==="now"){
+          if(!trail.length||now-trail.at(-1).time>1500)trail.push({time:now,alt:b.alt,az:b.az});
+          trail=trail.filter(p=>now-p.time<8000);
+          this.paints.set(b.sel.id,trail);
+          for(const p of trail){const [a,d]=xy(p.alt,p.az);circle(ctx,a,d,1.2,"#71f5d964")}
+        }
+        ctx.fillStyle=b.seen?"#80ffe7":"#72cfbeab";ctx.fillRect(x-2,y-2,4,4);
+      }else if(b.cat==="con"){
+        ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);
+        ctx.strokeStyle="#c6a3ff";ctx.lineWidth=1.4;ctx.strokeRect(-3,-3,6,6);ctx.restore();
+      }else{
+        const planet=b.cat==="planet",r=k*(b.moon?7:planet?5:b.deep?3.6:Math.max(1.1,2.85-.55*b.mag));
+        const tint=b.color;
+        ctx.globalAlpha=.64+.36*g;
+        if(marked||planet||b.mag<1.6){
+          const beam=ctx.createRadialGradient(x,y,0,x,y,r*4.6);
+          beam.addColorStop(0,tint+"aa");beam.addColorStop(.34,tint+"40");beam.addColorStop(1,tint+"00");
+          circle(ctx,x,y,r*4.6,beam);
+        }
+        ctx.globalAlpha=1;
+        if(b.deep){
+          for(let j=0;j<8;j++)circle(ctx,x+Math.sin(j*7)*r,y+Math.cos(j*9)*r,1,"#cfd8ff");
+        }else if(b.moon){
+          drawMoon(ctx,x,y,r,moonPhase(S.t));
+        }else{
+          circle(ctx,x,y,r,tint);
+          if(marked||b.mag<1.5)circle(ctx,x,y,r*.62,"#fffefa");
+          if(planet)strokeCircle(ctx,x,y,r+2.7,tint+"a0");
+          else if(b.mag<1.25){
+            ctx.strokeStyle="#ffffff99";ctx.lineWidth=.85;ctx.beginPath();
+            ctx.moveTo(x-r*2.35,y);ctx.lineTo(x+r*2.35,y);ctx.moveTo(x,y-r*2.35);ctx.lineTo(x,y+r*2.35);ctx.stroke();
+          }
+        }
       }
-      const g=glow(sweep,ang);
-      if(g<=0)continue;
-      drawReturn(ctx,c,x,y,size,g*str,sweep==null?1e9:sweptAgo(sweep,ang));
-      if(g>.2&&this.labeled(b,top))labels.push({x,y,b,a:g});
     }
     ctx.restore();
-    // forget satellites that have left the sky
-    for(const id of this.paints.keys())if(!seenSats.has(id))this.paints.delete(id);
-    // names light up with their return and fade with it
-    ctx.textAlign="left";const placed=[];
-    // keep names inside the scope (within R-8 of the center) and off the N/E/S/W letters, which sit at R-22
-    const inside=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x0,y1],[x1,y1]].every(([x,y])=>Math.hypot(x-c,y-c)<=R-8);
-    const letters=[0,90,180,270].map(a=>{const t=(a-rot)*D2R;return [c+Math.sin(t)*(R-22),c-Math.cos(t)*(R-22)]});
-    for(const l of labels.sort((p,q)=>(p.b.cat==="planet"?-1:0)-(q.b.cat==="planet"?-1:0)||p.b.rank-q.b.rank)){
-      const text=l.b.name,big=l.b.cat==="planet"||l.b.rank<6,planet=l.b.cat==="planet";
-      ctx.font=`${big?"600 12px":"11px"} 'Atkinson Hyperlegible', sans-serif`;
-      const tw=ctx.measureText(text).width;
-      const onLetter=(lx,ly)=>letters.some(([x,y])=>lx<x+11&&lx+tw>x-11&&ly-10<y+11&&ly+3>y-11);
-      const onLabel=(lx,ly)=>placed.some(p=>lx<p.x+p.w&&lx+tw>p.x&&Math.abs(ly-p.y)<12);
-      // try right, left, centered above (toward the center), then centered below
-      const spots=[[l.x+9,l.y+4],[l.x-9-tw,l.y+4],[l.x-tw/2,l.y-9],[l.x-tw/2,l.y+17]];
-      let spot=spots.find(([lx,ly])=>inside(lx,ly-10,lx+tw,ly+3)&&(planet||!onLetter(lx,ly))&&!onLabel(lx,ly));
-      if(!spot){
-        if(!planet)continue;
-        // planets and the Moon always keep their name: centered on the side toward the middle, kept on the canvas
-        spot=[Math.min(Math.max(2,l.x-tw/2),w-tw-2),Math.min(Math.max(12,l.y>c?l.y-9:l.y+17),w-4)];
-      }
-      const [lx,ly]=spot;
-      placed.push({x:lx,y:ly,w:tw});
-      ctx.fillStyle=`rgba(${RG},${l.a.toFixed(3)})`;ctx.fillText(text,lx,ly);
-    }
-    // the locked target keeps a steady data tag, like a tracked target on a real scope
-    const sel=S.sel&&this.hits.find(h=>h.b.sel.type===S.sel.type&&h.b.sel.id===S.sel.id);
-    if(sel){
-      const k=10,{x,y}=sel;
-      ctx.strokeStyle="#ffcf6b";ctx.lineWidth=2;ctx.beginPath();
-      for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.moveTo(x+sx*k,y+sy*(k-5));ctx.lineTo(x+sx*k,y+sy*k);ctx.lineTo(x+sx*(k-5),y+sy*k)}
-      ctx.stroke();
-      ctx.font="600 12px 'IBM Plex Mono', monospace";
-      const tag=sel.b.name.toUpperCase(),tw=ctx.measureText(tag).width,tx=x+14+tw>w-4?x-14-tw:x+14;
-      ctx.fillStyle="#ffcf6b";ctx.fillText(tag,tx,y-12);
+    for(const id of this.paints.keys())if(!satIds.has(id))this.paints.delete(id);
+    circle(ctx,c,c,3,"#f7f4ff");strokeCircle(ctx,c,c,6,"#baaeffad");
+    this.drawLabels(ctx,w,R,labels);
+  },
+  drawLabels(ctx,w,R,labels){
+    const c=w/2,small=w<440,placed=[];
+    ctx.textAlign="left";ctx.lineJoin="round";ctx.lineWidth=3.4;
+    const priority=l=>l.sel?-10:l.b.cat==="planet"?-5:l.b.rank??90;
+    for(const hit of labels.sort((a,b)=>priority(a)-priority(b))){
+      const {x,y,b,sel}=hit,planet=b.cat==="planet",important=sel||planet;
+      const size=(small?10:12)+(important?1:0);
+      ctx.font=(important?"600 ":"500 ")+size+"px Inter, sans-serif";
+      const text=b.name,tw=ctx.measureText(text).width,offset=(important?13:8);
+      const spots=[[x+offset,y+4],[x-tw-offset,y+4],[x-tw/2,y-offset],[x-tw/2,y+offset+size]];
+      for(const s of [-1,1])for(const t of [-1,1])spots.push([x+(s===1?offset:-tw-offset),y+4+15*t]);
+      const fits=(a,d)=>Math.hypot(Math.abs(a+tw/2-c)+tw/2,Math.abs(d-size/2+2-c)+size/2)<=R-2;
+      const free=(a,d)=>!placed.some(r=>a<r.x+r.w+6&&a+tw+6>r.x&&Math.abs(d-r.y)<size+4);
+      const clear=(a,d)=>!this.hits.some(h=>h!==hit&&h.x>a-3&&h.x<a+tw+3&&h.y>d-size-3&&h.y<d+6);
+      let pos=spots.find(([a,d])=>fits(a,d)&&free(a,d)&&clear(a,d))||spots.find(([a,d])=>fits(a,d)&&free(a,d));
+      if(!pos&&!important)continue;
+      if(!pos)pos=[Math.min(Math.max(3,x-tw/2),w-tw-3),y+(y<c?23:-14)];
+      const [a,d]=pos;
+      hit.box={x:a,y:d,w:tw};placed.push(hit.box);
+      ctx.strokeStyle="#0b112ad9";ctx.strokeText(text,a,d);
+      ctx.fillStyle=sel?"#ffda9d":planet?"#ffe3ae":b.cat==="con"?"#d7c6ff":b.cat==="sat"?"#8cf5dd":"#ecf1ff";
+      ctx.fillText(text,a,d);
+      if(sel){ctx.lineWidth=1.5;strokeCircle(ctx,x,y,10,"#ffda9d");ctx.lineWidth=3.4}
     }
   },
   tap(e){
     const r=this.cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
-    let best=null,bd=1e9;
+    let best=null,bd=18;
     for(const h of this.hits){
-      const d=Math.hypot(h.x-px,h.y-py)-(h.b.cat==="planet"?6:0)-(h.b.rank<99?3:0);
+      const box=h.box;
+      if(box&&px>=box.x-2&&px<=box.x+box.w+2&&py>=box.y-13&&py<=box.y+4){best=h;break}
+      const d=Math.hypot(h.x-px,h.y-py)-(h.b.cat==="planet"?5:0)-(h.b.rank<99?2:0);
       if(d<bd){bd=d;best=h}
     }
-    if(best&&bd<24){toggleSel(best.b.sel.type,best.b.sel.id);if(S.sel)$("finder").scrollIntoView({behavior:reduceMotion()?"auto":"smooth",block:"nearest"})}
+    if(!best)return;
+    const {type,id}=best.b.sel;
+    if(isSel(type,id))deselect();else openObject(type,id);
   }
 };
 function sunAltAt(t){const s=sunPos(t);return altaz(s.ra,s.dec,t,S.lat,S.lon).alt}
-// Satellites follow the clock when showing "now", otherwise the chosen time
 const satTime=()=>S.live?nowOrDusk():S.t;

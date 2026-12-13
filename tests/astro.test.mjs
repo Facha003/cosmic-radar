@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const root=new URL("../",import.meta.url);
 const code=["js/data.js","js/astro.js","js/events.js"].map(f=>readFileSync(new URL(f,root),"utf8")).join("\n;\n");
-const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict})",vm.createContext({}));
+const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming})",vm.createContext({}));
 
 let failed=0;
 function check(name,ok,detail){
@@ -65,6 +65,17 @@ check("Overcast, dark, Moon down: poor or fair night",overcast==="Poor night"||o
 const RANK=["Great night for stars","Good night for stars","Fair night","Poor night"];
 const moonlit=A.skyVerdict({quality:"full",moonIllum:1,moonUp:1,avgCloud:0}).label;
 check("Bright Moon up all night is worse than the Moon down",RANK.indexOf(moonlit)>RANK.indexOf(clear),`${moonlit} vs ${clear}`);
+
+// A rolling night should follow the observer's sky, including either side of 06:00.
+const winter=A.nightWindow(at("2026-12-13T05:15Z"),...OSLO,"Europe/Oslo");
+check("Oslo at 06:15 in December still belongs to the previous night",winter.dusk<at("2026-12-13T05:15Z")&&winter.dawn>at("2026-12-13T05:15Z"));
+const summer=A.nightWindow(at("2026-06-13T09:45Z"),...NYC,"America/New_York");
+check("New York after dawn but before 06:00 points to tonight",summer.dusk>at("2026-06-13T09:45Z"));
+const polar=A.nightWindow(at("2026-06-21T11:00Z"),...TROMSO,"Europe/Oslo");
+check("Midnight sun in Tromsø cannot get a good sky rating",polar.quality==="none"&&A.skyVerdict({...dark,quality:polar.quality,avgCloud:0}).cls==="st-poor");
+const track=[{t:1,alt:88},{t:2,alt:43},{t:3,alt:55},{t:4,alt:10}];
+check("Preview targets the highest remaining point",A.bestUpcoming(track,2)===3);
+check("No jump when only low targets remain",A.bestUpcoming(track,4)===null);
 
 console.log(failed?`\n${failed} check(s) failed`:"\nAll checks passed");
 process.exit(failed?1:0);

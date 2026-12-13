@@ -62,14 +62,13 @@ const Aurora={
   },
   // NOAA OVATION: chance of aurora overhead on a 1° grid, about 30–90 minutes ahead
   async loadOvation(){
-    this.ovAt=Date.now();
+    this.ovAt=Date.now();this.loading=true;
     try{
-      const r=await fetch("https://services.swpc.noaa.gov/json/ovation_aurora_latest.json");
-      if(!r.ok)throw new Error(r.status);
-      const j=await r.json();
+      const j=await getJSON("https://services.swpc.noaa.gov/json/ovation_aurora_latest.json",10000);
+      if(!Array.isArray(j.coordinates)||!Number.isFinite(Date.parse(j["Forecast Time"]||j["Observation Time"])))throw new Error("Missing aurora map");
       this.ov=j.coordinates;this.ovTime=Date.parse(j["Forecast Time"]||j["Observation Time"]);this.nearKey="";
-    }catch(e){this.ov=null}
-    this.render();
+    }catch(e){this.ov=null;this.seeNow=0;this.near=null;this.nearKey=""}
+    this.loading=false;this.render();
   },
   // Grid cells within radar range, with distance and bearing from you
   prep(){
@@ -88,24 +87,24 @@ const Aurora={
   chance(){
     if(!S.kpRows||!S.win)return null;
     const w=S.win,ml=magLat(S.lat,S.lon),need=kpNeeded(ml);
-    const blocks=S.kpRows.filter(o=>o.t+3*3600e3>Math.max(w.sunset,Date.now()-3*3600e3)&&o.t<w.sunrise);
+    const blocks=S.kpRows.filter(o=>o.t+3*3600e3>Math.max(w.sunset,Date.now())&&o.t<w.sunrise);
     if(!blocks.length)return null;
     const darkQ=w.quality==="full"?1:w.quality==="nautical"?.8:w.quality==="civil"?.4:.15;
     let best=null;
     for(const b of blocks){
-      const mid=Math.min(Math.max(b.t+5400e3,w.sunset),w.sunrise);
+      const mid=Math.min(Math.max(b.t+5400e3,w.sunset,Date.now()),w.sunrise);
       const kpF=Math.max(0,Math.min(1,(b.kp-need+1)/2));
       const dark=mid>=w.dusk&&mid<=w.dawn?darkQ:.35;
       const h=S.wx&&S.wx.reduce((a,x)=>!a||Math.abs(x.t-mid)<Math.abs(a.t-mid)?x:a,null);
-      const clear=h?1-.9*h.c/100:.75;
+      const clear=h&&Math.abs(h.t-mid)<=3600e3?1-.9*h.c/100:.75;
       const moon=moonAltAz(mid,S.lat,S.lon).alt>0?1-.25*S.phase.illum:1;
       const sc=kpF*dark*clear*moon;
       if(!best||sc>best.sc)best={sc,b};
     }
     // If it's dark now and NOAA's map shows aurora in view, use that too
-    let pct=best.sc;
+    let pct=w.quality==="none"?0:best.sc;
     const now=Date.now();
-    if(this.seeNow&&now>=w.dusk&&now<=w.dawn){const h=S.wx&&S.wx.find(x=>Math.abs(x.t-now)<1800e3);pct=Math.max(pct,Math.min(1,this.seeNow/25)*(h?1-.9*h.c/100:.75))}
+    if(this.seeNow&&w.quality!=="none"&&now>=w.dusk&&now<=w.dawn){const h=S.wx&&S.wx.find(x=>Math.abs(x.t-now)<1800e3);pct=Math.max(pct,Math.min(1,this.seeNow/25)*(h?1-.9*h.c/100:.75))}
     return {pct:Math.round(pct*100),best:best.b,need,ml,kpMax:Math.max(...blocks.map(b=>b.kp)),storm:topStorm(blocks)};
   },
   render(){
@@ -113,14 +112,15 @@ const Aurora={
     this.prep();
     const ch=this.chance(),hm=hemi(),w=S.win;
     // headline
-    $("aIntro").textContent=`Estimate your chances of seeing the ${hm.name} lights. Aurora forecast, cloud cover, darkness and nearby places to watch from.`;
-    if(!ch){$("aChance").textContent="–";$("aLbl").textContent=S.kpRows===null?"NOAA's Kp forecast couldn't load":"Checking the forecast…";$("aBest").textContent=""}
+    $("aIntro").textContent=`${cap(hm.name)} lights tonight`;
+    $("auroraRetry").hidden=!((!this.ov&&!this.loading)||S.kpRows===null||(!ch&&S.kpRows));
+    if(!ch){$("aChance").textContent="–";$("aLbl").textContent=S.kpRows===null?"NOAA's Kp forecast couldn't load":S.kpRows?"No forecast for tonight":"Checking the forecast…";$("aBest").textContent=""}
     else{
       const p=ch.pct;
       $("aChance").textContent=`${p}%`;
       $("aChance").dataset.level=p>=45?"high":p>=15?"mid":"low";
       $("aLbl").textContent=ch.need>9?`Too far from the poles: the ${hm.name} lights are very rare here`:p>=70?`High chance of ${hm.name} lights tonight`:p>=45?`Good chance of ${hm.name} lights tonight`:p>=15?`Some chance of ${hm.name} lights tonight`:p>=5?"Low chance tonight":"Very unlikely tonight";
-      $("aBest").textContent=(p>=5?`Best around ${fmt(Math.max(ch.best.t,w.sunset))}–${fmt(Math.min(ch.best.t+3*3600e3,w.sunrise))}. Look ${hm.dir}.`:"Activity can jump with little warning, so check back later.")
+      $("aBest").textContent=(p>=5?`Best around ${fmt(Math.max(ch.best.t,w.sunset,Date.now()))}–${fmt(Math.min(ch.best.t+3*3600e3,w.sunrise))}. Look ${hm.dir}.`:"Activity can jump with little warning, so check back later.")
         +(S.wx?"":" Cloud forecast unavailable, so this assumes partly clear skies.");
     }
     // the three things that decide it
@@ -142,21 +142,21 @@ const Aurora={
     $("aFactors").innerHTML=rows.map(r=>`<li class="factor"><div class="fTop"><span class="fName">${r.name}</span>${r.st?`<span class="pill st-${r.st}">${LBL[r.st]}</span>`:""}</div>
       <p class="fText">${esc(r.text)}</p>${r.meter!=null?`<div class="meter" aria-hidden="true"><span style="width:${Math.round(Math.max(.02,Math.min(1,r.meter))*100)}%"></span>${r.mark!=null?`<i style="left:${Math.round(r.mark*100)}%"></i>`:""}</div>`:""}</li>`).join("");
     // radar caption
-    $("aRadarNote").textContent=!this.ov?(this.ovAt?"NOAA's aurora map couldn't load right now.":"Loading NOAA's aurora map…")
-      :(Compass.heading!=null?"The top is the way your phone points. ":"")+`Green shows NOAA's chance of aurora overhead, forecast for ${fmt(this.ovTime)}; brighter means more likely. Inside the bright ring it can show low on your ${hm.dir}ern horizon.`+(this.near&&!this.near.some(p=>p.d<=RANGE_KM&&p.v>=10)?" No aurora above a 10% chance within range right now.":"");
+    $("aRadarNote").textContent=!this.ov?(!this.loading?"NOAA's aurora map couldn't load right now.":"Loading NOAA's aurora map…")
+      :(Compass.heading!=null?"The top is the way your phone points. ":"")+`Green shows NOAA’s aurora forecast for ${fmt(this.ovTime)}. Brighter areas have a higher chance. Inside the bright ring it can show low on your ${hm.dir}ern horizon.`+(this.near&&!this.near.some(p=>p.d<=RANGE_KM&&p.v>=10)?" No aurora above a 10% chance within range right now.":"");
     this.renderKp(ch);this.renderSpots();this.lastDraw=0;
   },
   frame(now){
     requestAnimationFrame(t=>this.frame(t));
     if(document.hidden||$("paneAur").hidden||!this.onScreen)return;
-    const still=reduceMotion();
+    const still=reduceMotion()||Radar.paused;
     if(still?this.lastDraw:now-this.lastDraw<FRAME_MS)return;
     this.lastDraw=now;this.draw(still?null:now);
   },
   // Turns with the phone like the Cosmic Radar: the top is the way you face
   draw(now){
-    const {ctx,w}=sizeCanvas(this.cv),c=w/2,R=c-6,k=R/RANGE_KM,rot=Compass.heading||0;
-    const sweep=drawScope(ctx,w,R,{rot,now,rings:[{r:500*k,dash:true,label:"500 km"},{r:1000*k,strong:true,label:"1,000 km"},{r:1500*k,dash:true,label:"1,500 km"}]});
+    const {ctx,w}=sizeCanvas(this.cv),c=w/2,R=faceRadius(w),k=R/RANGE_KM,rot=Compass.heading||0;
+    const sweep=drawScope(ctx,w,R,{aur:true,rot,now,rings:[{r:500*k,dash:true,label:"500 km"},{r:1000*k,strong:true,label:"1,000 km"},{r:1500*k,dash:true,label:"1,500 km"}]});
     if(this.near){
       ctx.save();ctx.beginPath();ctx.arc(c,c,R,0,TAU);ctx.clip();ctx.globalCompositeOperation="lighter";
       const cell=Math.max(3,70*k);
@@ -179,7 +179,7 @@ const Aurora={
     const el=$("kpChart");
     if(!S.kpRows){el.innerHTML="";$("kpReadout").textContent=S.kpRows===null?"NOAA's Kp forecast couldn't load.":"";return}
     const rows=S.kpRows.filter(o=>o.t+3*3600e3>Date.now()-3*3600e3).slice(0,24);
-    if(!rows.length){el.innerHTML="";return}
+    if(!rows.length){el.innerHTML="";$("kpReadout").textContent="No current Kp data.";return}
     const need=ch?ch.need:kpNeeded(magLat(S.lat,S.lon)),W=340,H=160,L=22,B=24,T=12,bw=(W-L-2)/rows.length;
     const y=v=>T+(H-T-B)*(1-Math.min(9,v)/9);
     let g="";

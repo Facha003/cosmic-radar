@@ -6,13 +6,22 @@ A sky app built for phones, with two radars, made as a group project. Live at ht
 
 **Aurora Radar** estimates your chance of seeing the northern (or southern) lights from the NOAA aurora forecast, cloud cover, darkness and the Moon, and suggests nearby places to watch from.
 
+## Using the radar
+
+Choose a city in the header, use your coordinates or opt in to GPS. The initial city is an example chosen by time zone. On compatible phones the compass button starts and stops heading tracking. The Moon button switches to red light.
+
+- Select a marker, its label or an entry under **Above horizon**. Search includes the entire built-in catalogue, including objects below the horizon. The Moon shares the Planets filter.
+- Move **Sky time** in five-minute steps to preview the next 24 hours. Choose **Now** to follow the clock. The forecast stays on the current observing night. A target’s time shortcut previews its highest remaining sampled position above 15° during the night, or a satellite pass.
+- All times use the observing time zone. The device time zone is a fallback for custom coordinates until a weather response names the local zone.
+- The radar shows geometric positions. Daylight, terrain, obstructions and clouds can prevent sightings. The moon in the forecast is a phase illustration, not a photograph.
+
 ## Why we built it
 
 Star maps show you the whole sky, but they don't tell you where to actually look. We wanted something that works like a radar or sonar: you stand outside, hold up your phone, and it points you to the thing you want to see.
 
 ## How we built it with AI
 
-We built the whole app as a group with Claude Code. We described what we wanted in plain language, tested each version on our phones, and asked for changes. Commits made with AI help have a `Co-Authored-By` line.
+We built the original app as a group with Claude Code. The responsive layout, object search and sky timeline were developed with OpenAI Codex. We described what we wanted in plain language, tested each version on our phones, and asked for changes. Commits made with AI help have a `Co-Authored-By` line.
 
 ### How the idea changed
 
@@ -25,6 +34,7 @@ We built the whole app as a group with Claude Code. We described what we wanted 
 7. **A real sweep display:** targets light up when the beam passes and fade afterwards.
 8. **Automatic tests** on every push (GitHub Actions).
 9. **A review round** that found and fixed the problems below.
+10. **Sky planning:** visible labels between sweeps, a searchable object list, a 24-hour timeline and explicit sensor controls.
 
 ### Problems along the way
 
@@ -42,6 +52,8 @@ We built the whole app as a group with Claude Code. We described what we wanted 
 ```
 node tests/astro.test.mjs
 ```
+
+For browser checks, open [the responsive test page](tests/responsive.html) on a local server in a fresh profile. It checks eight widths from 320 to 1280 pixels, search, object details, preview mode and expansion.
 
 ## Limits
 
@@ -61,6 +73,7 @@ js/sats.js      bright satellites (CelesTrak orbits, satellite.js), sunlight and
 js/events.js    special things tonight: aurora outlook, ISS passes, meteor showers, eclipses, close pairings, Moon phase
 js/radar.js     the radar scope drawing and the Cosmic Radar blips
 js/aurora.js    Aurora Radar: chance score, NOAA aurora map, Kp chart, viewing spots
+js/sky-ui.js    timeline, object list, search, Moon phase artwork and display controls
 js/app.js       location, tabs, weather, info card, compass finder, startup
 ```
 

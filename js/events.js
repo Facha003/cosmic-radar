@@ -19,9 +19,7 @@ const topStorm=rows=>rows.map(o=>o.g).filter(Boolean).sort().pop()||null;
 // NOAA's 3-hour planetary K-index (Kp): 0–9 scale of how disturbed Earth's magnetic field is
 async function loadAurora(){
   try{
-    const r=await fetch("https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json");
-    if(!r.ok)throw new Error(r.status);
-    const j=await r.json();
+    const j=await getJSON("https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json",10000);
     // Rows are objects now; older responses were arrays with a header row
     const rows=Array.isArray(j[0])?j.slice(1).map(a=>({time_tag:a[0],kp:a[1],observed:a[2],noaa_scale:a[3]})):j;
     // kind: NOAA's "observed", "estimated" or "predicted"; g: NOAA's storm level (G1–G5) for that block, if any
@@ -47,8 +45,8 @@ function computeEvents(){
 
   // Northern / southern lights
   if(S.kpRows){
-    const rows=S.kpRows.filter(o=>o.t+3*3600e3>w.dusk&&o.t<w.dawn);
-    if(rows.length){
+    const rows=S.kpRows.filter(o=>o.t+3*3600e3>Math.max(Date.now(),w.dusk)&&o.t<w.dawn);
+    if(rows.length&&w.quality!=="none"){
       const kp=Math.max(...rows.map(o=>o.kp)),ml=magLat(S.lat,S.lon),need=kpNeeded(ml),storm=stormText(topStorm(rows));
       const name=S.lat>=0?"Northern":"Southern",hor=S.lat>=0?"north":"south";
       const act=`Geomagnetic activity up to Kp ${kp.toFixed(1)} of 9${storm?`, ${storm}`:""}`;
@@ -59,7 +57,7 @@ function computeEvents(){
   }
 
   // Space stations flying over tonight
-  if(Sats.ready)for(const id of ["25544","48274"]){
+  if(Sats.ready&&w.quality!=="none")for(const id of ["25544","48274"]){
     const s=Sats.byId(id),p=s&&Sats.nextPass(s,Math.max(Date.now(),w.sunset));
     if(!p)continue;
     const mins=Math.max(1,Math.round((p.end-p.start)/60000));
@@ -124,6 +122,6 @@ function renderSpecial(){
   $("specialList").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{
     const e=ev[+b.dataset.i];
     if(e.tab){showTab(e.tab);$("paneAur").scrollIntoView({behavior:reduceMotion()?"auto":"smooth"});return}
-    select(e.sel.type,e.sel.id);$("finder").scrollIntoView({behavior:reduceMotion()?"auto":"smooth",block:"nearest"});
+    openObject(e.sel.type,e.sel.id);$("finder").scrollIntoView({behavior:reduceMotion()?"auto":"smooth",block:"nearest"});
   });
 }

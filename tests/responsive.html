@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cosmic Radar · Responsive checks</title>
+<style>
+  body{background:#1c2031;color:#fff;font:16px/1.5 system-ui;margin:16px}
+  button{font:inherit;cursor:pointer}
+  iframe{display:block;border:1px solid #626984;margin-top:12px}
+  output{white-space:pre-line}
+</style>
+<h1>Responsive checks</h1>
+<p>Use a fresh browser profile. The checks exercise the Sky radar tab without requesting device access.</p>
+<button id="run" disabled>Run checks</button>
+<output id="report" aria-live="polite"></output>
+<iframe title="Cosmic Radar" width="390" height="844" src="../"></iframe>
+<script>
+const frame=document.querySelector("iframe");
+const button=document.getElementById("run"),report=document.getElementById("report");
+frame.addEventListener("load",()=>button.disabled=false);
+const wait=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+button.onclick=async()=>{
+  const doc=frame.contentDocument,get=id=>doc.getElementById(id);
+  const errors=[],check=(result,note)=>{if(!result)errors.push(frame.width+"px · "+note)};
+  button.disabled=true;report.textContent="Running…";
+  try{
+    if(get("paneSky").hidden)get("tabSky").click();
+    for(const width of [320,375,390,430,768,900,1024,1280]){
+      frame.width=width;await wait();
+      check(doc.documentElement.scrollWidth<=doc.documentElement.clientWidth+1,"page overflow");
+      const rect=get("radar").getBoundingClientRect();
+      check(rect.width>=260&&Math.abs(rect.width-rect.height)<2,"radar shape");
+      check(get("quick").clientHeight>120,"object list collapsed");
+      check(get("filters").scrollWidth<=get("filters").clientWidth+1,"filter overflow");
+    }
+    frame.width=390;await wait();
+    get("searchBtn").click();get("search").value="Polaris";
+    get("search").dispatchEvent(new Event("input"));
+    const entry=get("quick").querySelector("button");
+    check(entry?.textContent.includes("Polaris"),"sky search");
+    entry?.click();check(!get("finder").hidden,"open finder");
+    get("fClose").click();get("searchBtn").click();
+    get("timeRange").value="480";get("timeRange").dispatchEvent(new Event("input"));
+    check(get("skyState").textContent==="Preview","time preview");
+    get("timeRange").value="0";get("timeRange").dispatchEvent(new Event("input"));
+    get("modeSeg").querySelector('[data-mode="now"]').click();
+    check(get("skyState").textContent==="Live","return to live sky");
+    get("expand").click();check(get("sidebar").offsetWidth===0,"expand");
+    get("expand").click();check(get("sidebar").offsetWidth>0,"restore");
+    frame.contentWindow.scrollTo(0,0);
+    report.textContent=errors.length?errors.join("\n"):"Passed all 8 widths, search, finder, timeline and expansion.";
+  }catch(e){report.textContent="Failed · "+e.message}
+  finally{button.disabled=false;frame.width=390;window.scrollTo(0,0)}
+};
+</script>
+</html>

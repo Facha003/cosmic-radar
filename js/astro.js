@@ -45,8 +45,15 @@ function isDeep(id){return ["cluster","galaxy","nebula"].includes(STARS[id][5])}
 function nightWindow(t,lat,lon,tz){
   const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:tz,year:"numeric",month:"numeric",day:"numeric",hour:"numeric",hourCycle:"h23"}).formatToParts(new Date(t)).map(p=>[p.type,p.value]));
   let y=+parts.year,mo=+parts.month,d=+parts.day;
-  if(+parts.hour<6){const p=new Date(Date.UTC(y,mo-1,d-1));y=p.getUTCFullYear();mo=p.getUTCMonth()+1;d=p.getUTCDate()}
-  const noon=Date.UTC(y,mo-1,d,12)-lon/15*3600000,step=5*60000,alts=[];
+  const noon=Date.UTC(y,mo-1,d,12)-lon/15*3600000;
+  // The night can finish before 06:00 or last well beyond it.
+  // Anchor by solar noon even across the international date line.
+  const start=noon+Math.floor((t-noon)/864e5)*864e5;
+  const current=windowFromNoon(start,lat,lon);
+  return t<=current.dawn?current:windowFromNoon(start+864e5,lat,lon);
+}
+function windowFromNoon(noon,lat,lon){
+  const step=5*60000,alts=[];
   for(let i=0;i<=288;i++){const tt=noon+i*step,s=sunPos(tt);alts.push([tt,altaz(s.ra,s.dec,tt,lat,lon).alt])}
   const span=th=>{const below=alts.filter(a=>a[1]<th);return below.length?[below[0][0],below[below.length-1][0]]:null};
   const sun=span(-0.833),astro=span(-18),naut=span(-12),civ=span(-6);
@@ -61,6 +68,10 @@ function track(ra,dec,win,lat,lon,step=10*60000){
   const out=[];for(let t=win.dusk;t<=win.dawn;t+=step){const a=altaz(ra,dec,t,lat,lon);out.push({t,alt:a.alt,az:a.az})}return out;
 }
 const VIS=15;
+function bestUpcoming(track,now=Date.now()){
+  const eligible=track.filter(p=>p.alt>=VIS&&p.t>=now);
+  return eligible.reduce((best,p)=>p.alt>best.alt?p:best,{alt:-90,t:null}).t;
+}
 function summarize(tr){
   if(!tr.length)return {kind:"none"};
   let best=tr[0];for(const p of tr)if(p.alt>best.alt)best=p;
@@ -124,6 +135,7 @@ function sep(ra1,dec1,ra2,dec2){
 // Scores the night from darkness, the Moon and cloud cover (avgCloud: % during dark hours, or null if unknown).
 // Without a cloud forecast it never promises a good night.
 function skyVerdict({quality,moonIllum,moonUp,avgCloud}){
+  if(quality==="none")return {label:"No dark sky tonight",cls:"st-poor",score:0};
   let score=100;
   if(quality!=="full")score-=quality==="nautical"?20:40;
   score-=moonIllum*moonUp*45;
