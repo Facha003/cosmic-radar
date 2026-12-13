@@ -13,7 +13,7 @@
 <p>Use a fresh browser profile. The checks exercise the Sky radar tab without requesting device access.</p>
 <button id="run" disabled>Run checks</button>
 <output id="report" aria-live="polite"></output>
-<iframe title="Cosmic Radar" width="390" height="844" src="../"></iframe>
+<iframe title="Cosmic Radar" width="390" height="844" src="../?responsive=3"></iframe>
 <script>
 const frame=document.querySelector("iframe");
 const button=document.getElementById("run"),report=document.getElementById("report");
@@ -23,6 +23,8 @@ button.onclick=async()=>{
   const doc=frame.contentDocument,get=id=>doc.getElementById(id);
   const errors=[],check=(result,note)=>{if(!result)errors.push(frame.width+"px · "+note)};
   button.disabled=true;report.textContent="Running…";
+  // Running layout tests should not reset the visitor's selected tab or default sky time.
+  const preferences=["sky-tab","sky-mode"].map(key=>[key,localStorage.getItem(key)]);
   try{
     if(get("paneSky").hidden)get("tabSky").click();
     for(const width of [320,375,390,430,768,900,1024,1280]){
@@ -34,6 +36,8 @@ button.onclick=async()=>{
       check(get("filters").scrollWidth<=get("filters").clientWidth+1,"filter overflow");
     }
     frame.width=390;await wait();
+    if(!get("findMobile"))throw Error("The embedded sky is out of date. Refresh after deployment.");
+    check(get("findMobile").offsetWidth>0,"search shortcut hidden");
     get("findMobile").click();get("search").value="Polaris";
     get("search").dispatchEvent(new Event("input"));
     const entry=get("quick").querySelector("button");
@@ -43,14 +47,20 @@ button.onclick=async()=>{
     get("timeRange").value="480";get("timeRange").dispatchEvent(new Event("input"));
     check(get("skyState").textContent==="Preview","time preview");
 
-    get("modeSeg").querySelector('[data-mode="now"]').click();
+    const mode=get("modeSeg").querySelector('[data-mode="now"]');
+    mode.click();
     check(get("skyState").textContent==="Live","return to live sky");
     get("expand").click();check(get("sidebar").offsetWidth===0,"expand");
     get("expand").click();check(get("sidebar").offsetWidth>0,"restore");
     frame.contentWindow.scrollTo(0,0);
     report.textContent=errors.length?errors.join("\n"):"Passed all 8 widths, search, finder, timeline and expansion.";
   }catch(e){report.textContent="Failed · "+e.message}
-  finally{button.disabled=false;frame.width=390;window.scrollTo(0,0)}
+  finally{
+    for(const [key,value] of preferences){
+      if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,value);
+    }
+    button.disabled=false;frame.width=390;window.scrollTo(0,0);
+  }
 };
 </script>
 </html>
