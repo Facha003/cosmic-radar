@@ -101,7 +101,7 @@ function showTab(name){
 function nowOrDusk(){const n=Date.now();return S.mode==="dark"&&n<S.win.dusk?S.win.dusk:n}
 function computeNight(){
   const now=Date.now(),w=nightWindow(now,S.lat,S.lon,S.tz);S.win=w;
-  if(S.live)S.start=Math.floor(now/300000)*300000;
+  if(S.live)S.start=Math.floor(now/60000)*60000;
   const mid=(w.dusk+w.dawn)/2;
   for(const x of SIGHTS)if(x.planet){x.pp=planetPos(x.planet,mid);x.c={ra:x.pp.ra,dec:x.pp.dec}}
   const ph=moonPhase(mid);
@@ -260,13 +260,13 @@ function renderFinder(){
   if(sel.type==="sat"){$("dial").removeAttribute("hidden");updateSatLive();return}
   S.tp=selPos(sel);
   if(sel.type==="sight"&&SIGHT[sel.id].planet&&planetPos(SIGHT[sel.id].planet,S.t).elong<12){
-    S.tp=null;$("dial").setAttribute("hidden","");$("fSay").textContent="Too close to the Sun";$("fDegrees").textContent="";$("fUp").textContent="";$("fistNote").hidden=true;$("shapeFig").hidden=true;return;
+    S.tp=null;S.say=null;$("dial").setAttribute("hidden","");$("fSay").textContent="Too close to the Sun";$("fDegrees").textContent="";$("fUp").textContent="";$("fistNote").hidden=true;$("shapeFig").hidden=true;return;
   }
   $("dial").removeAttribute("hidden");
   drawDial();S.say=null;updateHeading();
   const above=S.tp.alt>0&&shape;
   $("shapeFig").hidden=!above;
-  if(above){$("shape").innerHTML=shapeSvg(shape,name);$("shapeCap").textContent=`How it looks facing ${dir8(S.tp.az)}`}
+  if(above){$("shape").innerHTML=shapeSvg(shape,name);$("shapeCap").textContent=`How it looks facing ${DIRS[dirIdx(S.tp.az)]}`}
 }
 // Satellites move, so their card refreshes every second
 function updateSatLive(){
@@ -303,7 +303,7 @@ function updateHeading(){
   if(p.alt<0){say="Below the horizon";up=S.tRise&&S.tRise>S.t?`It comes up after ${fmt(S.tRise)}.`:"Try another time on the radar."}
   else if(p.alt>=75){say="Look straight up";up="It's almost directly above you."}
   else{
-    if(h==null)say=`Face ${dir8(p.az)}`;
+    if(h==null)say=`Face ${DIRS[dirIdx(p.az)]}`;
     else{const d=((p.az-h+540)%360)-180;on=Math.abs(d)<12;say=on?"You're facing it":`Turn ${Math.abs(d)<45?"a little ":""}${d>0?"right":"left"}`}
     const f=Math.max(1,Math.round(p.alt/10));
     up=`Then look up about ${f} fist${f>1?"s":""} above the horizon.`;
@@ -452,7 +452,7 @@ function refreshSky(){
     if(!S.live&&now-S.start>=24*hourMs){S.live=true;S.mode="now"}
     computeNight();loadWeather();
   }else if(S.live){
-    S.start=Math.floor(now/300000)*300000;S.t=nowOrDusk();renderAll();
+    S.start=Math.floor(now/60000)*60000;S.t=nowOrDusk();renderAll();
   }
   if(Aurora.open&&now-Aurora.ovAt>15*60000)Aurora.loadOvation();
 }

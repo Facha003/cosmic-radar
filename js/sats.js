@@ -40,6 +40,15 @@ const Sats={
   byId(id){return this.list.find(s=>s.id===id)},
   // Next pass tonight when it's above 10°, in sunlight, and your sky is dark enough to see it
   nextPass(s,from){
+    // Preview scrubbing changes the shown position, not tonight's pass.
+    // Cache the orbital search per object for a minute, up to the start of the pass.
+    const key=[S.lat,S.lon,S.win.noon,Math.floor(from/60000)].join("/");
+    if(s.passKey===key&&(!s.pass||s.pass.start>=from))return s.pass;
+    s.passKey=key;
+    s.pass=this.findPass(s,from);
+    return s.pass;
+  },
+  findPass(s,from){
     const w=S.win,start=Math.max(from,w.sunset+40*60000),end=w.sunrise-40*60000;
     let pass=null;
     for(let t=start;t<=end;t+=20000){

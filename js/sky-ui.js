@@ -148,7 +148,7 @@ function renderQuick(){
   const prev=list.querySelector(":focus")?.dataset.key;
   const html=rows.map((b,i)=>{
     const key=esc(b.sel.type+":"+b.sel.id);
-    const kind=b.glare?"Near the Sun":b.alt<0?"Below horizon":objectKind(b);
+    const kind=b.glare?"Near the Sun":b.alt<0?"Below horizon":b.moon?moonPhase(S.t).name:objectKind(b);
     return `<button class="object" type="button" data-key="${key}">
       <span class="objArt" aria-hidden="true">${objectArt(b,i)}</span>
       <span class="objText"><span class="title">${esc(b.name)}</span><span class="kind">${esc(kind)}</span></span>
@@ -219,6 +219,12 @@ function initSkyUI(){
     const b=e.target.closest("[data-key]");if(!b)return;
     openObject(...b.dataset.key.split(":"));
   };
+  $("findMobile").onclick=()=>{
+    if(document.body.classList.contains("focus"))focusRadar(false);
+    if(S.sel)deselect();
+    if($("searchBox").hidden)setSearch(true);
+    $("catalog").scrollIntoView({block:"start"});$("search").focus();
+  };
   $("searchBtn").onclick=()=>setSearch($("searchBox").hidden);
   $("search").oninput=()=>{$("quick").scrollTop=0;renderQuick()};
   $("guide").onclick=()=>$("help").showModal();
@@ -233,7 +239,7 @@ function initSkyUI(){
   };
   $("timeRange").onchange=()=>renderSpecial();
   $("modeSeg").querySelectorAll("button").forEach(b=>b.onclick=()=>{
-    S.mode=b.dataset.mode;S.live=true;
+    S.mode=b.dataset.mode;S.live=true;S.start=Math.floor(Date.now()/60000)*60000;
     if(S.mode==="dark"&&Date.now()>=S.win.dusk){
       S.t=S.win.dawn;S.mode="preview";S.live=false;
     }else S.t=nowOrDusk();

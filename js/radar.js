@@ -148,9 +148,10 @@ const Radar={
     requestAnimationFrame(t=>this.frame(t));
     if(document.hidden||$("paneSky").hidden||!this.onScreen)return;
     if(now-this.lastSat>1000&&S.live&&satTime()!==S.win.dusk){
+      const hadSats=this.sats.length>0;
       this.lastSat=now;this.updateSats();
       if(this.paused)this.lastDraw=0;
-      if(!S.sel&&this.sats.length&&now-(this.lastList||0)>4000){
+      if(!S.sel&&(this.sats.length||hadSats)&&(hadSats&&!this.sats.length||now-(this.lastList||0)>4000)){
         this.lastList=now;renderQuick();
       }
     }
@@ -228,12 +229,14 @@ const Radar={
     this.drawLabels(ctx,w,R,labels);
   },
   drawLabels(ctx,w,R,labels){
-    const c=w/2,small=w<440,placed=[];
+    const c=w/2,small=w<440;
+    // Leave the two altitude labels clear, even near the North Star.
+    const placed=[R/3,2*R/3].map(r=>({x:c+5,y:c-r-4,w:19}));
     ctx.textAlign="left";ctx.lineJoin="round";ctx.lineWidth=3.4;
     const priority=l=>l.sel?-10:l.b.cat==="planet"?-5:l.b.rank??90;
     for(const hit of labels.sort((a,b)=>priority(a)-priority(b))){
       const {x,y,b,sel}=hit,planet=b.cat==="planet",important=sel||planet;
-      const size=(small?10:12)+(important?1:0);
+      const size=(small?11:12)+(important?1:0);
       ctx.font=(important?"600 ":"500 ")+size+"px Inter, sans-serif";
       const text=b.name,tw=ctx.measureText(text).width,offset=(important?13:8);
       const spots=[[x+offset,y+4],[x-tw-offset,y+4],[x-tw/2,y-offset],[x-tw/2,y+offset+size]];

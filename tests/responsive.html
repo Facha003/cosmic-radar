@@ -34,7 +34,7 @@ button.onclick=async()=>{
       check(get("filters").scrollWidth<=get("filters").clientWidth+1,"filter overflow");
     }
     frame.width=390;await wait();
-    get("searchBtn").click();get("search").value="Polaris";
+    get("findMobile").click();get("search").value="Polaris";
     get("search").dispatchEvent(new Event("input"));
     const entry=get("quick").querySelector("button");
     check(entry?.textContent.includes("Polaris"),"sky search");
@@ -42,7 +42,7 @@ button.onclick=async()=>{
     get("fClose").click();get("searchBtn").click();
     get("timeRange").value="480";get("timeRange").dispatchEvent(new Event("input"));
     check(get("skyState").textContent==="Preview","time preview");
-    get("timeRange").value="0";get("timeRange").dispatchEvent(new Event("input"));
+
     get("modeSeg").querySelector('[data-mode="now"]').click();
     check(get("skyState").textContent==="Live","return to live sky");
     get("expand").click();check(get("sidebar").offsetWidth===0,"expand");

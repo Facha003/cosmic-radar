@@ -57,7 +57,7 @@ h1{gap:12px;font-size:1.36rem;letter-spacing:-.045em;white-space:nowrap;font-wei
 #instrument,.auroraMap{min-width:0;align-self:start}
 .stage{position:relative;display:grid;place-items:center}
 .scope{width:min(100%,var(--scope));aspect-ratio:1;margin:auto;flex:none;position:relative}
-.scope::before{content:"";position:absolute;inset:-5%;background:radial-gradient(circle,#5954aa15 30%,#5748ad1f 54%,transparent 68%);pointer-events:none}
+.scope::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,#5954aa15 30%,#5748ad1f 60%,transparent 72%);pointer-events:none}
 .scope canvas{display:block;width:100%;height:100%;position:relative;touch-action:manipulation}
 #radar{cursor:crosshair}
 .clock,.tools,.scopeStatus{position:absolute;z-index:1}
@@ -70,6 +70,7 @@ h1{gap:12px;font-size:1.36rem;letter-spacing:-.045em;white-space:nowrap;font-wei
 #skyState.preview{color:var(--radar)}
 #skyDate{font-size:.8rem;color:var(--muted);margin-top:3px}
 .tools{right:0;flex-direction:column;gap:9px}
+#findMobile{display:none}
 .tools .btn{background:#111628bf;border-color:#2b3047}
 .tools svg{width:17px;height:17px}
 .scopeStatus{bottom:5%;margin-inline:auto;background:#0f1426e6;border:1px solid var(--line);padding:8px 14px;border-radius:12px;font-size:.85rem;text-align:center}
@@ -239,6 +240,7 @@ body.focus .scope{min-width:240px}
   #paneAur .places{grid-row:4}
   .location span{max-width:120px}
   .tools .icon{width:38px;height:38px}
+  #findMobile{display:inline-flex}
   .stage{padding-top:26px}
   #timePanel{padding:12px 16px}
   .filters{margin:9px 0 16px}
@@ -285,6 +287,8 @@ body.focus .scope{min-width:240px}
 @media(max-width:380px){
   .actions:has(#compassBtn:not([hidden])) .icon{width:34px;height:38px}
   .actions:has(#compassBtn:not([hidden])) .location svg{display:none}
+  .tools{gap:4px}
+  .tools .icon{width:34px;height:36px}
   .location{padding-inline:6px}.location svg:first-child{display:none}
   .actions{gap:4px}
   .filters button{padding-inline:1vw}
