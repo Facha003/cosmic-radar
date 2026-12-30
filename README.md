@@ -15,7 +15,7 @@ Choose a city in the header, use your coordinates or opt in to GPS. The initial 
 - Select a marker, its label or an entry under **Above horizon**. Search includes the entire built-in catalogue, including objects below the horizon. The Moon shares the Planets filter.
 - Move **Sky time** in five-minute steps to preview the next 24 hours. Choose **Now** to follow the clock. The forecast stays on the current observing night. A target’s time shortcut previews its highest remaining sampled position above 15° during the night, or a satellite pass.
 - All times use the observing time zone. The device time zone is a fallback for custom coordinates until a weather response names the local zone.
-- The **Light pollution** strip under Tonight’s sky opens the Dark skies tab. **Locate me** uses the phone's position, and after that the tab follows you each time you open it, as long as the browser still allows it. The list shows up to four places within 100 km, each clearly darker than the ones closer to you, with tonight's cloud cover. **Go** opens directions.
+- The **Light pollution** strip under Tonight’s sky opens the Dark skies tab. **Locate me** uses the phone's position, and after that the tab follows you each time you open it, as long as the browser still allows it. The list shows up to four places within 5 km, each clearly darker than the ones closer to you. If there are none, it says how far you'd have to go. **Go** opens directions.
 - The radar shows geometric positions. Daylight, terrain, obstructions and clouds can prevent sightings. The moon in the forecast is a phase illustration, not a photograph.
 
 ## Why we built it
@@ -64,7 +64,7 @@ For browser checks, open [the responsive test page](tests/responsive.html) on a 
 - Positions use simplified formulas, accurate to around a degree. Fine for the naked eye, not for telescopes.
 - The aurora percentage is our own estimate, not an official forecast.
 - Light pollution is a model of the glow straight overhead with cells of about 1 km, from 65°S to 75°N. It doesn't know about a street lamp next to you, hills or snow. Star counts are rough, for a clear night with no Moon.
-- Suggested places come from OpenStreetMap parking, picnic sites and viewpoints. The app doesn't know whether they're open or have lights of their own.
+- Suggested places come from OpenStreetMap parking, picnic sites, beaches and viewpoints. Within 5 km of a city the gain is modest: often 1.5 to 3 times the stars, while a properly dark sky is usually much farther out. The app doesn't know whether they're open or have lights of their own.
 - The compass only works on phones and depends on the phone's sensor calibration.
 
 ## Files

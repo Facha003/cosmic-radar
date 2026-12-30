@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const root=new URL("../",import.meta.url);
 const code=["js/data.js","js/astro.js","js/events.js","js/aurora.js","js/dark.js"].map(f=>readFileSync(new URL(f,root),"utf8")).join("\n;\n");
-const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming,lpDecode,lpCell,lpRatio,lpMag,lpLevel,starsByEye,darkCandidates,worthTheDrive,bestStops,stopName})",vm.createContext({}));
+const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming,lpDecode,lpCell,lpRatio,lpMag,lpLevel,starsByEye,worthGoing,nearestDarker,bestStops,stopName})",vm.createContext({}));
 
 let failed=0;
 function check(name,ok,detail){
@@ -101,25 +101,19 @@ check("A few hundred stars at most in central Oslo, thousands on Hardangervidda"
 check("Levels: Oslo very bright, Hardangervidda truly dark",A.lpLevel(45.8).name==="Very bright sky"&&A.lpLevel(.045).name==="Truly dark sky");
 let fewer=true;for(let m=16;m<22;m+=.1)if(A.starsByEye(m+.1)<A.starsByEye(m))fewer=false;
 check("A darker sky never shows fewer stars",fewer);
-// A lone city whose glow fades with distance: go outward, and never past the limit
-const glowAt=(la,lo)=>18+Math.min(4,Math.hypot((la-60)*111,(lo-11)*55)/25);
-const bands=A.darkCandidates(60,11,glowAt);
-check("Dark places come from all four distance bands",bands.length===4&&bands.every(b=>b.length>=8&&b.length<=12));
-check("Candidates get darker with distance",bands.every((b,i)=>!i||b[0].mag>bands[i-1][0].mag),bands.map(b=>b[0].mag.toFixed(1)).join(", "));
-check("Nothing suggested beyond 100 km",bands.flat().every(c=>c.d<=100));
-check("No data gives no suggestions",A.darkCandidates(60,11,()=>null).every(b=>b.length===0));
-// Perfectly dark open sea to the east must not crowd out the land to the west
-const coast=A.darkCandidates(60,11,(la,lo)=>lo>11?22:glowAt(la,lo));
-check("Dark sea on one side still leaves places on the other",coast.every(b=>b.some(c=>c.lon<11)));
-const kept=A.worthTheDrive([{d:50,mag:20.9},{d:10,mag:19.2},{d:30,mag:19.3},{d:20,mag:20.2},{d:5,mag:18.1}],18).map(p=>p.d);
-check("Farther places are kept only when they're clearly darker",kept.join()==="10,20,50",kept.join(", "));
+// A lone town whose glow fades with distance
+const glowAt=(la,lo)=>18+Math.min(4,Math.hypot((la-60)*111.2,(lo-11)*55.6)/3);
+const kept=A.worthGoing([{d:4.5,mag:19},{d:.8,mag:18.3},{d:2.5,mag:18.35},{d:2,mag:18.6},{d:.5,mag:18.1}],18).map(p=>p.d);
+check("Farther places are kept only when they're clearly darker",kept.join()==="0.8,2,4.5",kept.join(", "));
 const spot=(n,kind,north,east=0,lit=false)=>({n,kind,lat:60+north/111.2,lon:11+east/55.6,lit});
 const names=list=>A.bestStops(list,60,11,glowAt).map(s=>s.n).join(", ");
-check("A trailhead beats a school car park",names([spot("Skar","Parking",25),spot("Hurdal skole","Parking",26)])==="Skar");
-check("A viewpoint you can park at beats the car park below it",names([spot("Utsikten","Viewpoint",25.5),spot("Skar","Parking",25)])==="Utsikten");
-check("A viewpoint with no parking loses to a car park",names([spot("Toppen","Viewpoint",28),spot("Skar","Parking",25)])==="Skar");
-check("Directions go to the parking near a viewpoint",Math.abs(A.bestStops([spot("Utsikten","Viewpoint",25.5),spot("Skar","Parking",25)],60,11,glowAt)[0].park.lat-(60+25/111.2))<1e-9);
-check("Each distance band gets its own stop",names([spot("A","Parking",10),spot("B","Parking",30),spot("C","Parking",60),spot("D","Parking",90),spot("Too far","Parking",120)])==="A, B, C, D");
+check("A trailhead beats a floodlit school car park",names([spot("Skar","Parking",4.2),spot("Hurdal skole","Parking",4.5)])==="Skar");
+check("A viewpoint you can drive to beats the car park next to it",names([spot("Utsikten","Viewpoint",4.3),spot("Skar","Parking",4.2)])==="Utsikten");
+check("An island beach with no road loses to a car park",names([spot("Holmen","Beach",4.8),spot("Skar","Parking",0,-4.2)])==="Skar");
+check("Each distance gets its own stop, and nothing beyond 5 km",names([spot("A","Parking",1),spot("B","Parking",2),spot("C","Parking",3),spot("D","Parking",4.5),spot("Too far","Parking",6)])==="A, B, C, D");
+const away=A.nearestDarker(60,11,(la,lo)=>la>60.1?21:18,18.5);
+check("Points to where it gets darker when nothing is nearby",away.b===0&&away.d>=11&&away.d<=12,`${away.d} km at ${away.b}°`);
+check("No data gives no direction",A.nearestDarker(60,11,()=>null,18.5)===null);
 check("A dull or missing name uses the nearest village",A.stopName(spot("P2","Parking",25),[spot("Far","",40),spot("Skar","",26)])==="Parking near Skar"&&A.stopName(spot(null,"Viewpoint",25),[])==="Unnamed viewpoint");
 
 console.log(failed?`\n${failed} check(s) failed`:"\nAll checks passed");
