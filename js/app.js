@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const HOSTED="https://facha003.github.io/cosmic-radar/"; // GitHub Pages address, opened from the claude.ai copy for location
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const S={lat:40.71,lon:-74.01,tz:"America/New_York",label:"New York",t:Date.now(),live:true,mode:store.get("sky-mode")==="dark"?"dark":"now",sel:null,wx:null,win:null};
+const HERE="Your location"; // label when the phone's own position is used
 const browserTz=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){return "UTC"}})();
 
 function fmt(t){return new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:S.tz}).format(new Date(t))}
@@ -63,7 +64,7 @@ function initCities(){
     $("msg").textContent="Finding you…";$("geo").disabled=true;
     navigator.geolocation.getCurrentPosition(p=>{
       if(token!==locationRequest||!dialog.open)return;
-      setLoc(p.coords.latitude,p.coords.longitude,browserTz,"Your location");dialog.close();
+      setLoc(p.coords.latitude,p.coords.longitude,browserTz,HERE);dialog.close();
     },err=>{
       if(token!==locationRequest||!dialog.open)return;
       $("geo").disabled=false;
@@ -83,17 +84,20 @@ function setLoc(lat,lon,tz,label,automatic=false){
   Aurora.near=null;Aurora.nearKey="";Aurora.seeNow=0;
   $("quick").scrollTop=0;computeNight();loadWeather();
   if(Aurora.open)Aurora.show();
+  Dark.move();
 }
 
 /* tabs */
+const TABS={sky:["tabSky","paneSky"],aur:["tabAur","paneAur"],dark:["tabDark","paneDark"]};
 function showTab(name){
-  const aur=name==="aur";
-  $("paneSky").hidden=aur;$("paneAur").hidden=!aur;
-  $("tabSky").setAttribute("aria-selected",String(!aur));$("tabAur").setAttribute("aria-selected",String(aur));
-  $("tabSky").tabIndex=aur?-1:0;$("tabAur").tabIndex=aur?0:-1;
-  Aurora.open=aur;Radar.lastDraw=0;
+  for(const k in TABS){
+    const [tab,pane]=TABS[k],on=k===name;
+    $(pane).hidden=!on;$(tab).setAttribute("aria-selected",String(on));$(tab).tabIndex=on?0:-1;
+  }
+  Aurora.open=name==="aur";Dark.open=name==="dark";Radar.lastDraw=0;
   store.set("sky-tab",name);
-  if(aur)Aurora.show();
+  if(Aurora.open)Aurora.show();
+  if(Dark.open)Dark.show();
 }
 
 /* night */
@@ -115,7 +119,7 @@ function renderAtTime(){
   updateClock();Radar.rebuild();Radar.updateSats();renderQuick();renderFinder();
 }
 function renderAll(){
-  renderAtTime();renderConditions();renderSpecial();Aurora.render();
+  renderAtTime();renderConditions();renderSpecial();Aurora.render();Dark.render();
 }
 function renderConditions(){
   const w=S.win,rows=(S.wx||[]).filter(h=>h.t>=w.dusk&&h.t<=w.dawn);
@@ -396,14 +400,14 @@ function initCompass(){
   let active=false;
   Compass.onChange=()=>{
     if(!active){Compass.heading=null;return}
-    updateHeading();Radar.lastDraw=0;Aurora.lastDraw=0;
+    updateHeading();Radar.lastDraw=0;Aurora.lastDraw=0;Dark.turn();
     if(Compass.heading!=null)$("compassNote").textContent="Radar follows your phone. Tap the compass again for north up.";
   };
   button.onclick=async()=>{
     if(active){
       Compass.stop();active=false;
       button.setAttribute("aria-pressed","false");setTool("compassBtn","Enable compass","compass");
-      $("compassNote").textContent="";updateHeading();Radar.lastDraw=Aurora.lastDraw=0;Aurora.render();return;
+      $("compassNote").textContent="";updateHeading();Radar.lastDraw=Aurora.lastDraw=0;Aurora.render();Dark.render();return;
     }
     active=true;button.disabled=true;
     const r=await Compass.start();
@@ -412,18 +416,19 @@ function initCompass(){
       Compass.stop();
       $("compassNote").textContent=r==="denied"?"Compass permission denied. North stays up.":"No heading detected. North stays up.";
     }else setTool("compassBtn","Keep north up","compass");
-    button.setAttribute("aria-pressed",String(active));Aurora.render();
+    button.setAttribute("aria-pressed",String(active));Aurora.render();Dark.render();
   };
 }
 
 /* Boot */
-initCities();initCompass();Radar.init();Aurora.init();initSkyUI();
-$("tabSky").onclick=()=>showTab("sky");$("tabAur").onclick=()=>showTab("aur");
+initCities();initCompass();Radar.init();Aurora.init();Dark.init();initSkyUI();
+for(const k in TABS)$(TABS[k][0]).onclick=()=>showTab(k);
 document.querySelector(".tabs").onkeydown=e=>{
   if(!["ArrowRight","ArrowLeft","Home","End"].includes(e.key))return;
   e.preventDefault();
-  const sky=e.key==="Home"||(e.key!=="End"&&$("paneSky").hidden);
-  showTab(sky?"sky":"aur");$(sky?"tabSky":"tabAur").focus();
+  const names=Object.keys(TABS),n=names.length,i=names.findIndex(k=>!$(TABS[k][1]).hidden);
+  const next=names[e.key==="Home"?0:e.key==="End"?n-1:(i+(e.key==="ArrowRight"?1:n-1))%n];
+  showTab(next);$(TABS[next][0]).focus();
 };
 $("fClose").onclick=deselect;
 addEventListener("keydown",e=>{
@@ -443,7 +448,7 @@ if(saved&&Number.isFinite(saved.lat)&&Number.isFinite(saved.lon)&&Math.abs(saved
 else{
   const c=CITIES.find(c=>c[3]===browserTz)||CITIES[0];setLoc(c[1],c[2],c[3],c[0],true);
 }
-if(store.get("sky-tab")==="aur")showTab("aur");
+if(["aur","dark"].includes(store.get("sky-tab")))showTab(store.get("sky-tab"));
 
 function refreshSky(){
   if(document.hidden)return;

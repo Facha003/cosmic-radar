@@ -32,6 +32,7 @@ function drawScope(ctx,w,R,o){
   bg.addColorStop(.78,aur?"#0a1d29":"#111831");
   bg.addColorStop(1,aur?"#0e2932":"#191d3a");
   circle(ctx,c,c,R,bg);
+  o.under?.(); // a map between the face and the rings
   ctx.lineWidth=1;
   // Altitude rings, compass spokes, and outer bearing ticks
   for(const ring of o.rings){
@@ -39,7 +40,8 @@ function drawScope(ctx,w,R,o){
     strokeCircle(ctx,c,c,ring.r,tint(ring.strong?.65:.31));
     if(ring.label){
       ctx.font=(small?"9":"11")+"px monospace";ctx.textAlign="left";
-      ctx.fillStyle=aur?"#abdecd":"#97a0c8";ctx.fillText(ring.label,c+5,c-ring.r-4);
+      if(o.under){ctx.strokeStyle="#0b112acc";ctx.lineWidth=3;ctx.strokeText(ring.label,c+5,c-ring.r-4);ctx.lineWidth=1}
+      ctx.fillStyle=aur?"#abdecd":o.under?"#dfe3fa":"#97a0c8";ctx.fillText(ring.label,c+5,c-ring.r-4);
     }
   }
   ctx.setLineDash([]);

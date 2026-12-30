@@ -10,10 +10,10 @@
   output{white-space:pre-line}
 </style>
 <h1>Responsive checks</h1>
-<p>Use a fresh browser profile. The checks exercise the Sky radar tab without requesting device access.</p>
+<p>Use a fresh browser profile. The checks exercise the Sky radar and Dark skies tabs without requesting device access.</p>
 <button id="run" disabled>Run checks</button>
 <output id="report" aria-live="polite"></output>
-<iframe title="Cosmic Radar" width="390" height="844" src="../?responsive=3"></iframe>
+<iframe title="Cosmic Radar" width="390" height="844" src="../?responsive=4"></iframe>
 <script>
 const frame=document.querySelector("iframe");
 const button=document.getElementById("run"),report=document.getElementById("report");
@@ -34,6 +34,12 @@ button.onclick=async()=>{
       check(rect.width>=260&&Math.abs(rect.width-rect.height)<2,"radar shape");
       check(get("quick").clientHeight>120,"object list collapsed");
       check(get("filters").scrollWidth<=get("filters").clientWidth+1,"filter overflow");
+      check(get("glow").offsetHeight>40,"light pollution strip");
+      get("tabDark").click();await wait();
+      check(doc.documentElement.scrollWidth<=doc.documentElement.clientWidth+1,"Dark skies overflow");
+      const dark=get("darkRadar").getBoundingClientRect();
+      check(dark.width>=250&&Math.abs(dark.width-dark.height)<2,"Dark skies radar shape");
+      get("tabSky").click();await wait();
     }
     frame.width=390;await wait();
     if(!get("findMobile"))throw Error("The embedded sky is out of date. Refresh after deployment.");
@@ -53,7 +59,7 @@ button.onclick=async()=>{
     get("expand").click();check(get("sidebar").offsetWidth===0,"expand");
     get("expand").click();check(get("sidebar").offsetWidth>0,"restore");
     frame.contentWindow.scrollTo(0,0);
-    report.textContent=errors.length?errors.join("\n"):"Passed all 8 widths, search, finder, timeline and expansion.";
+    report.textContent=errors.length?errors.join("\n"):"Passed all 8 widths, Dark skies, search, finder, timeline and expansion.";
   }catch(e){report.textContent="Failed · "+e.message}
   finally{
     for(const [key,value] of preferences){

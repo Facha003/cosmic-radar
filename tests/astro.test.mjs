@@ -3,8 +3,8 @@ import {readFileSync} from "node:fs";
 import vm from "node:vm";
 
 const root=new URL("../",import.meta.url);
-const code=["js/data.js","js/astro.js","js/events.js"].map(f=>readFileSync(new URL(f,root),"utf8")).join("\n;\n");
-const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming})",vm.createContext({}));
+const code=["js/data.js","js/astro.js","js/events.js","js/aurora.js","js/dark.js"].map(f=>readFileSync(new URL(f,root),"utf8")).join("\n;\n");
+const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming,lpDecode,lpCell,lpRatio,lpMag,lpLevel,starsByEye,darkCandidates,worthTheDrive,stopFrom})",vm.createContext({}));
 
 let failed=0;
 function check(name,ok,detail){
@@ -76,6 +76,43 @@ check("Midnight sun in Tromsø cannot get a good sky rating",polar.quality==="no
 const track=[{t:1,alt:88},{t:2,alt:43},{t:3,alt:55},{t:4,alt:10}];
 check("Preview targets the highest remaining point",A.bestUpcoming(track,2)===3);
 check("No jump when only low targets remain",A.bestUpcoming(track,4)===null);
+
+// Light pollution: pack a made-up tile the way the atlas does, then read it back
+const grid=new Int16Array(360000);
+for(let row=0;row<600;row++)for(let c=0;c<600;c++)grid[600*row+c]=Math.round(200+90*Math.sin(row/37)*Math.cos(c/53));
+const packed=new Int8Array(360001);
+packed[0]=grid[0]>>7;packed[1]=grid[0]&127;
+for(let row=0;row<600;row++){
+  if(row)packed[600*row+1]=grid[600*row]-grid[600*(row-1)];
+  for(let c=1;c<600;c++)packed[600*row+c+1]=grid[600*row+c]-grid[600*row+c-1];
+}
+const unpacked=A.lpDecode(packed);
+check("Light pollution tile survives packing and unpacking",grid.every((v,i)=>v===unpacked[i]));
+// Tile numbers and cells follow the atlas's own viewer
+const osloCell=A.lpCell(59.913,10.752),sydCell=A.lpCell(...SYD);
+check("Oslo and Sydney are in the right tiles",osloCell.tile==="39_25"&&sydCell.tile==="67_7",`${osloCell.tile}, ${sydCell.tile}`);
+check("Oslo is in the right cell",osloCell.i===600*Math.floor(4.913*120)+Math.floor(.752*120));
+check("Svalbard is outside the atlas",A.lpCell(78.2,15.6)===null);
+check("Both sides of the date line stay on the map",A.lpCell(-17,179.99).tile==="72_10"&&A.lpCell(-17,-179.99).tile==="1_10");
+check("A natural sky is 22 mag/arcsec²",A.lpMag(A.lpRatio(0))===22);
+// 2025 atlas readings: Oslo center 45.8 times natural, Hardangervidda 0.045
+const city=A.starsByEye(A.lpMag(45.8)),wild=A.starsByEye(A.lpMag(.045));
+check("A few hundred stars at most in central Oslo, thousands on Hardangervidda",city>50&&city<400&&wild>3000&&wild<5000,`${city} vs ${wild}`);
+check("Levels: Oslo very bright, Hardangervidda truly dark",A.lpLevel(45.8).name==="Very bright sky"&&A.lpLevel(.045).name==="Truly dark sky");
+let fewer=true;for(let m=16;m<22;m+=.1)if(A.starsByEye(m+.1)<A.starsByEye(m))fewer=false;
+check("A darker sky never shows fewer stars",fewer);
+// A lone city whose glow fades with distance: go outward, and never past the limit
+const glowAt=(la,lo)=>18+Math.min(4,Math.hypot((la-60)*111,(lo-11)*55)/25);
+const bands=A.darkCandidates(60,11,glowAt);
+check("Dark places come from all four distance bands",bands.length===4&&bands.every(b=>b.length>0&&b.length<=6));
+check("Candidates get darker with distance",bands.every((b,i)=>!i||b[0].mag>bands[i-1][0].mag),bands.map(b=>b[0].mag.toFixed(1)).join(", "));
+check("Nothing suggested beyond 100 km",bands.flat().every(c=>c.d<=100));
+check("No data gives no suggestions",A.darkCandidates(60,11,()=>null).every(b=>b.length===0));
+const kept=A.worthTheDrive([{d:50,mag:20.9},{d:10,mag:19.2},{d:30,mag:19.3},{d:20,mag:20.2},{d:5,mag:18.1}],18).map(p=>p.d);
+check("Farther places are kept only when they're clearly darker",kept.join()==="10,20,50",kept.join(", "));
+const stop=(props)=>A.stopFrom({properties:props,geometry:{coordinates:[11,60]}});
+check("Unnamed car parks are named after the area",stop({osm_value:"parking",locality:"Skar"}).n==="Parking near Skar");
+check("A school car park ranks below a trailhead",stop({name:"Hurdal skole",osm_value:"parking"}).bonus<stop({name:"Skar",osm_value:"parking"}).bonus);
 
 console.log(failed?`\n${failed} check(s) failed`:"\nAll checks passed");
 process.exit(failed?1:0);

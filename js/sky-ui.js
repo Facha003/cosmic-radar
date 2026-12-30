@@ -254,7 +254,7 @@ function initSkyUI(){
   };
   $("weatherRetry").onclick=loadWeather;
   $("auroraRetry").onclick=()=>{loadAurora();Aurora.loadOvation()};
-  const resize=()=>{drawBackground();drawLandscape();Radar.lastDraw=Aurora.lastDraw=0};
+  const resize=()=>{drawBackground();drawLandscape();Radar.lastDraw=Aurora.lastDraw=Dark.lastDraw=0};
   addEventListener("resize",resize);drawBackground();
   if("ResizeObserver" in window)new ResizeObserver(drawLandscape).observe($("land"));
 }

@@ -1,10 +1,12 @@
 # Cosmic Radar
 
-A sky app built for phones, with two radars, made as a group project. Live at https://facha003.github.io/cosmic-radar/
+A sky app built for phones, with three radars, made as a group project. Live at https://facha003.github.io/cosmic-radar/
 
 **Cosmic Radar** scans the sky above you for planets, stars, constellations and satellites. Tap a blip to see what it is, how far away it is, whether it's visible tonight and which way to face. On a phone, the radar turns with you like a compass.
 
 **Aurora Radar** estimates your chance of seeing the northern (or southern) lights from the NOAA aurora forecast, cloud cover, darkness and the Moon, and suggests nearby places to watch from.
+
+**Dark skies** shows how much light pollution there is where you're standing, roughly how many stars you can see through it, and where to go nearby to see more.
 
 ## Using the radar
 
@@ -13,6 +15,7 @@ Choose a city in the header, use your coordinates or opt in to GPS. The initial 
 - Select a marker, its label or an entry under **Above horizon**. Search includes the entire built-in catalogue, including objects below the horizon. The Moon shares the Planets filter.
 - Move **Sky time** in five-minute steps to preview the next 24 hours. Choose **Now** to follow the clock. The forecast stays on the current observing night. A target’s time shortcut previews its highest remaining sampled position above 15° during the night, or a satellite pass.
 - All times use the observing time zone. The device time zone is a fallback for custom coordinates until a weather response names the local zone.
+- The **Light pollution** strip under Tonight’s sky opens the Dark skies tab. **Locate me** uses the phone's position, and after that the tab follows you each time you open it, as long as the browser still allows it. The list shows up to four places within 100 km, each clearly darker than the ones closer to you, with tonight's cloud cover. **Go** opens directions.
 - The radar shows geometric positions. Daylight, terrain, obstructions and clouds can prevent sightings. The moon in the forecast is a phase illustration, not a photograph.
 
 ## Why we built it
@@ -35,6 +38,7 @@ We built the original app as a group with Claude Code. The responsive layout, ob
 8. **Automatic tests** on every push (GitHub Actions).
 9. **A review round** that found and fixed the problems below.
 10. **Sky planning:** visible labels between sweeps, a searchable object list, a 24-hour timeline and explicit sensor controls.
+11. **Light pollution:** a third radar for finding darker places, built with Claude Code.
 
 ### Problems along the way
 
@@ -45,7 +49,7 @@ We built the original app as a group with Claude Code. The responsive layout, ob
 
 ## How we tested it
 
-- **Automated:** `tests/astro.test.mjs` checks the astronomy math against real sky events: Saturn and Jupiter at opposition, Venus passing the Sun, the full Moon on 26 Oct 2026, Polaris altitude matching latitude in Oslo, New York and Sydney, and when Oslo gets dark. It also checks the sky verdict, including the missing forecast case. Runs on every push.
+- **Automated:** `tests/astro.test.mjs` checks the astronomy math against real sky events: Saturn and Jupiter at opposition, Venus passing the Sun, the full Moon on 26 Oct 2026, Polaris altitude matching latitude in Oslo, New York and Sydney, and when Oslo gets dark. It checks that light pollution tiles are read correctly and that suggested places really are darker. It also checks the sky verdict, including the missing forecast case. Runs on every push.
 - **Outside at night:** tested on our phones outside in the Oslo area.
 - **Without internet:** loaded the app, turned on airplane mode, and it showed "couldn't load" messages and a retry button instead of crashing.
 
@@ -53,12 +57,14 @@ We built the original app as a group with Claude Code. The responsive layout, ob
 node tests/astro.test.mjs
 ```
 
-For browser checks, open [the responsive test page](tests/responsive.html) on a local server in a fresh profile. It checks eight widths from 320 to 1280 pixels, search, object details, preview mode and expansion.
+For browser checks, open [the responsive test page](tests/responsive.html) on a local server in a fresh profile. It checks eight widths from 320 to 1280 pixels, the Dark skies tab, search, object details, preview mode and expansion.
 
 ## Limits
 
 - Positions use simplified formulas, accurate to around a degree. Fine for the naked eye, not for telescopes.
 - The aurora percentage is our own estimate, not an official forecast.
+- Light pollution is a model of the glow straight overhead with cells of about 1 km, from 65°S to 75°N. It doesn't know about a street lamp next to you, hills or snow. Star counts are rough, for a clear night with no Moon.
+- Suggested places come from OpenStreetMap parking, picnic sites and viewpoints. The app doesn't know whether they're open or have lights of their own.
 - The compass only works on phones and depends on the phone's sensor calibration.
 
 ## Files
@@ -73,11 +79,12 @@ js/sats.js      bright satellites (CelesTrak orbits, satellite.js), sunlight and
 js/events.js    special things tonight: aurora outlook, ISS passes, meteor showers, eclipses, close pairings, Moon phase
 js/radar.js     the radar scope drawing and the Cosmic Radar blips
 js/aurora.js    Aurora Radar: chance score, NOAA aurora map, Kp chart, viewing spots
+js/dark.js      Dark skies: light pollution atlas, star estimate, darker places nearby
 js/sky-ui.js    timeline, object list, search, Moon phase artwork and display controls
 js/app.js       location, tabs, weather, info card, compass finder, startup
 ```
 
-Live data: cloud cover from Open-Meteo, Kp forecast and aurora map from NOAA SWPC, satellite orbits from CelesTrak, places from OpenStreetMap via Photon (or Nominatim when Photon is down). No API keys. Everything else is calculated on the device, and your location is only sent, rounded to about 100 m, to the cloud and place-search services.
+Live data: cloud cover from Open-Meteo, Kp forecast and aurora map from NOAA SWPC, satellite orbits from CelesTrak, light pollution from David Lorenz's [Light Pollution Atlas](https://djlorenz.github.io/astronomy/lp/) (2025, based on VIIRS satellite images), places from OpenStreetMap via Photon (or Nominatim when Photon is down). No API keys. Everything else is calculated on the device, and your location is only sent, rounded to about 100 m, to the cloud and place-search services.
 
 To run it locally, serve the folder over HTTPS or `localhost` so the browser can ask for your location:
 
