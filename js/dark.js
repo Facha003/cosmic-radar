@@ -317,8 +317,8 @@ const Dark={
     const at=(a,b)=>this.magAt((r+a+.5)/LP_CELLS,(c+b+.5)/LP_CELLS),m=[at(0,0),at(0,1),at(1,0),at(1,1)];
     return m.includes(null)?this.magAt(lat,lon):(m[0]*(1-fx)+m[1]*fx)*(1-fy)+(m[2]*(1-fx)+m[3]*fx)*fy;
   },
-  // City glow around you, north up, painted once per place. The colour is half how bright it is and half how it
-  // compares with the rest of the circle, since a few km only changes the glow a little.
+  // City glow around you, north up, painted once per place. The colour is mostly how a spot compares with the rest
+  // of the circle, since a few km only changes the glow a little, and it stays dim enough to use outside at night.
   paintHeat(){
     const N=160,cv=document.createElement("canvas");cv.width=cv.height=N;
     const ctx=cv.getContext("2d"),img=ctx.createImageData(N,N),mags=new Float32Array(N*N).fill(NaN);
@@ -334,7 +334,7 @@ const Dark={
     const span=Math.max(1,dark-bright);
     mags.forEach((mag,p)=>{
       if(Number.isNaN(mag))return;
-      const v=Math.max(0,Math.min(1,.5*(22-mag)/4.6+.5*(dark-mag)/span));
+      const v=Math.max(0,Math.min(1,.28*(22-mag)/4.6+.5*(dark-mag)/span));
       let i=1;while(i<RAMP.length-1&&RAMP[i][0]<v)i++;
       const [a,b]=[RAMP[i-1],RAMP[i]],f=(v-a[0])/(b[0]-a[0]);
       for(let k=0;k<4;k++)img.data[4*p+k]=a[k+1]+(b[k+1]-a[k+1])*f;
@@ -350,7 +350,7 @@ const Dark={
   },
   draw(now){
     const {ctx,w}=sizeCanvas(this.cv),c=w/2,R=faceRadius(w),k=R/DARK_KM,rot=Compass.heading||0;
-    drawScope(ctx,w,R,{rot,now,rings:[1,2,3,4].map(n=>({r:n*k,dash:n%2>0,strong:n===2,label:n+" km"})),
+    drawScope(ctx,w,R,{rot,now,rings:[1,2,3,4].map(n=>({r:n*k,dash:n%2>0,strong:n===2,label:n%2?"":n+" km"})),
       under:()=>{
         if(!this.heat)return;
         ctx.save();ctx.beginPath();ctx.arc(c,c,R,0,TAU);ctx.clip();
