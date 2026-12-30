@@ -48,26 +48,21 @@ function starsByEye(mag){
   return Math.round(n/step)*step;
 }
 
-// Darkest parts of each distance band, spread out so one lake or fjord can't take every candidate.
-// magAt(lat,lon) gives sky brightness or null.
-const DARK_BANDS=[[2,15],[15,35],[35,65],[65,DARK_KM]];
-function darkCandidates(lat,lon,magAt,per=6){
-  const kx=111.2*Math.cos(lat*D2R),out=DARK_BANDS.map(()=>[]);
-  const stepLat=1/60,stepLon=Math.min(1,1/60/Math.max(.05,Math.cos(lat*D2R)));
-  for(let a=-DARK_KM/111.2;a<=DARK_KM/111.2;a+=stepLat)for(let o=-DARK_KM/kx*1.1;o<=DARK_KM/kx*1.1;o+=stepLon){
-    const d=distKm(lat,lon,lat+a,lon+o),b=DARK_BANDS.findIndex(([lo,hi])=>d>=lo&&d<hi);
+// The darkest cell in each compass direction, for each distance band. Going by direction means open sea
+// or a roadless mountain on one side can't hide the good places on the other.
+// magAt(lat,lon) gives sky brightness or null; only cells of at least `min` count.
+const DARK_BANDS=[[2,15],[15,35],[35,65],[65,DARK_KM]],DARK_WAYS=[8,12,12,12];
+function darkCandidates(lat,lon,magAt,min=0){
+  const kx=111.2*Math.max(.05,Math.cos(lat*D2R)),out=DARK_BANDS.map(()=>[]);
+  for(let a=-DARK_KM/111.2;a<=DARK_KM/111.2;a+=1/60)for(let o=-DARK_KM/kx*1.1;o<=DARK_KM/kx*1.1;o+=1.85/kx){
+    const la=lat+a,lo=norm(lon+o+180)-180,d=distKm(lat,lon,la,lo),b=DARK_BANDS.findIndex(([from,to])=>d>=from&&d<to);
     if(b<0)continue;
-    const mag=magAt(lat+a,lon+o);
-    if(mag!=null)out[b].push({lat:lat+a,lon:norm(lon+o+180)-180,d,mag});
+    const mag=magAt(la,lo);
+    if(mag==null||mag<min)continue;
+    const way=Math.floor(bearing(lat,lon,la,lo)/360*DARK_WAYS[b]),score=mag-.006*d;
+    if(!out[b][way]||score>out[b][way].score)out[b][way]={lat:la,lon:lo,d,mag,score};
   }
-  return out.map((cells,b)=>{
-    const apart=DARK_BANDS[b][1]*.28,picks=[];
-    for(const c of cells.sort((p,q)=>q.mag-.006*q.d-(p.mag-.006*p.d))){
-      if(picks.every(p=>distKm(p.lat,p.lon,c.lat,c.lon)>apart))picks.push(c);
-      if(picks.length===per)break;
-    }
-    return picks;
-  });
+  return out.map(b=>b.filter(Boolean).sort((p,q)=>q.score-p.score));
 }
 // Keep places in order of distance, and only when each one is clearly darker than here and than the closer ones
 function worthTheDrive(places,here){
@@ -76,17 +71,25 @@ function worthTheDrive(places,here){
   return out;
 }
 
-// Somewhere you can stop, from OpenStreetMap: {n: name or null, kind, lat, lon, lit}
+// Somewhere you can stop, from OpenStreetMap. Both searches return {stops, places}, where places are
+// villages and farms used to name the stops that have no name of their own.
 const STOP_KIND={viewpoint:"Viewpoint",picnic_site:"Picnic site",parking:"Parking"};
 // One Overpass query covers 5 km around every candidate. Private, customer and indoor parking is left out.
-const OVERPASS=["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter"];
+// It refuses quick repeats, so the last try waits a moment.
+const OVERPASS=[["https://overpass-api.de/api/interpreter",0],["https://overpass.private.coffee/api/interpreter",0],["https://overpass-api.de/api/interpreter",2500]];
 async function overpassStops(cells){
-  const filter='[~"^(tourism|amenity)$"~"^(viewpoint|picnic_site|parking)$"][access!~"^(private|no|customers|permit|military)$"][parking!~"underground|multi|street|lane|rooftop|garage|carport"]';
-  const data="[out:json][timeout:15];"+cells.map(c=>`nwr${filter}(around:5000,${c.lat.toFixed(4)},${c.lon.toFixed(4)});out tags center 80;`).join("");
-  for(const host of OVERPASS)try{
+  const stop='nwr[~"^(tourism|amenity)$"~"^(viewpoint|picnic_site|parking)$"][access!~"^(private|no|customers|permit|military)$"][parking!~"underground|multi|street|lane|rooftop|garage|carport"]';
+  const place='node[place~"^(town|village|hamlet|suburb|locality|isolated_dwelling|farm)$"][name]';
+  const data="[out:json][timeout:15];"+cells.map(c=>{
+    const at=`${c.lat.toFixed(4)},${c.lon.toFixed(4)}`;
+    return `${stop}(around:5000,${at});out tags center 50;${place}(around:6000,${at});out 12;`;
+  }).join("");
+  for(const [host,wait] of OVERPASS)try{
+    if(wait)await new Promise(r=>setTimeout(r,wait));
     const j=await getJSON(host,18000,{method:"POST",body:new URLSearchParams({data})});
     if(!j.elements.length&&j.remark)continue; // it ran out of time
-    return j.elements.map(e=>({n:e.tags.name||null,kind:STOP_KIND[e.tags.tourism]||"Parking",lat:e.lat??e.center.lat,lon:e.lon??e.center.lon,lit:e.tags.lit==="yes"}));
+    const all=j.elements.map(e=>({n:e.tags.name||null,place:!!e.tags.place,kind:STOP_KIND[e.tags.tourism]||"Parking",lat:e.lat??e.center.lat,lon:e.lon??e.center.lon,lit:e.tags.lit==="yes"}));
+    return {stops:all.filter(x=>!x.place),places:all.filter(x=>x.place)};
   }catch(e){}
   return null;
 }
@@ -95,10 +98,18 @@ async function photonStops(bands){
   const found=await Promise.all(bands.flatMap(b=>b.slice(0,2)).map(async c=>{
     try{
       const j=await getJSON(`https://photon.komoot.io/reverse?lat=${c.lat.toFixed(4)}&lon=${c.lon.toFixed(4)}&limit=15&radius=10&osm_tag=tourism:viewpoint&osm_tag=tourism:picnic_site&osm_tag=amenity:parking`,9000);
-      return j.features.map(f=>({n:f.properties.name||null,kind:STOP_KIND[f.properties.osm_value]||"Parking",lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],lit:false}));
+      return j.features.map(({properties:p,geometry:g})=>({n:p.name||null,near:p.locality||p.district||p.city,kind:STOP_KIND[p.osm_value]||"Parking",lat:g.coordinates[1],lon:g.coordinates[0],lit:false}));
     }catch(e){return null}
   }));
-  return found.every(f=>!f)?null:found.flat().filter(Boolean);
+  return found.every(f=>!f)?null:{stops:found.flat().filter(Boolean),places:[]};
+}
+// "P2" or "Parkering" says nothing, so use the nearest named place instead
+const DULL_NAME=/^(p ?\d*|parkering(splass)?|parking( lot)?|car ?park|viewpoint|utsikt(spunkt)?|rasteplass|picnic (site|area))$/i;
+function stopName(s,places){
+  if(s.n&&!DULL_NAME.test(s.n.trim()))return s.n;
+  const near=places.map(p=>({n:p.n,d:distKm(s.lat,s.lon,p.lat,p.lon)})).sort((a,b)=>a.d-b.d)[0];
+  const name=near&&near.d<8?near.n:s.near;
+  return name?`${s.kind} near ${name}`:`Unnamed ${s.kind.toLowerCase()}`;
 }
 // Car parks that are lit, private or awkward to stand in at night
 const POOR_STOP=/skole|school|barnehage|kindergarten|sykehus|hospital|kirke|church|sent(er|rum)|cent(er|re)\b|mall\b|hotell?\b|butikk|\b(rema|kiwi|coop|extra|meny|spar)\b/i;
@@ -115,7 +126,7 @@ function bestStops(stops,lat,lon,magAt){
       for(const p of parks){const w=distKm(s.lat,s.lon,p.lat,p.lon);if(w<=1&&(walk==null||w<walk)){walk=w;park={lat:p.lat,lon:p.lon}}}
       score+=park?.15:-.6;
     }
-    if(!best[b]||score>best[b].score)best[b]={n:s.n,kind:s.kind,lat:s.lat,lon:s.lon,d,mag,park,walk,score};
+    if(!best[b]||score>best[b].score)best[b]={n:s.n,near:s.near,kind:s.kind,lat:s.lat,lon:s.lon,d,mag,park,walk,score};
   }
   return best.filter(Boolean);
 }
@@ -202,25 +213,16 @@ const Dark={
     let list=null;
     if(saved&&saved.year===LP_YEAR&&Date.now()-saved.t<30*864e5&&distKm(S.lat,S.lon,saved.lat,saved.lon)<2)list=saved.list;
     else{
-      const bands=darkCandidates(S.lat,S.lon,(a,o)=>this.magAt(a,o));
+      const mag=(a,o)=>this.magAt(a,o),bands=darkCandidates(S.lat,S.lon,mag,here+.3);
       this.toward=bands.flat().filter(c=>c.mag>here+.5).sort((a,b)=>a.d-b.d)[0]||null;
-      const cells=bands.map(b=>b.filter(c=>c.mag>here+.2)),any=cells.some(b=>b.length);
-      const stops=any?await overpassStops(cells.flat())||await photonStops(cells):[];
+      const found=bands.some(b=>b.length)?await overpassStops(bands.flat())||await photonStops(bands):{stops:[],places:[]};
       if(!mine())return;
-      if(!stops){this.state="error";this.render();return}
-      list=worthTheDrive(bestStops(stops,S.lat,S.lon,(a,o)=>this.magAt(a,o)),here);
-      await Promise.all(list.map(async p=>{if(!p.n)p.n=await this.nameNear(p)}));
-      if(!mine())return;
+      if(!found){this.state="error";this.render();return}
+      list=worthTheDrive(bestStops(found.stops,S.lat,S.lon,mag),here).map(p=>({...p,n:stopName(p,found.places)}));
       if(list.length)store.set("sky-dark1",{year:LP_YEAR,t:Date.now(),lat:S.lat,lon:S.lon,list});
     }
     this.picks=worthTheDrive(list.map(p=>({...p,mag:this.magAt(p.lat,p.lon)??p.mag,d:distKm(S.lat,S.lon,p.lat,p.lon),b:bearing(S.lat,S.lon,p.lat,p.lon)})),here);
     this.state="ok";this.render();this.loadClouds();
-  },
-  async nameNear(p){
-    try{
-      const j=await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat.toFixed(4)}&lon=${p.lon.toFixed(4)}&limit=1&radius=10&layer=locality&layer=district&layer=city`,6000);
-      return `${p.kind} near ${j.features[0].properties.name}`;
-    }catch(e){return `Unnamed ${p.kind.toLowerCase()}`}
   },
   // Cloud cover at each place during tonight's dark hours. A dark place under clouds is no use.
   async loadClouds(){

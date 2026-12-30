@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const root=new URL("../",import.meta.url);
 const code=["js/data.js","js/astro.js","js/events.js","js/aurora.js","js/dark.js"].map(f=>readFileSync(new URL(f,root),"utf8")).join("\n;\n");
-const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming,lpDecode,lpCell,lpRatio,lpMag,lpLevel,starsByEye,darkCandidates,worthTheDrive,bestStops})",vm.createContext({}));
+const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming,lpDecode,lpCell,lpRatio,lpMag,lpLevel,starsByEye,darkCandidates,worthTheDrive,bestStops,stopName})",vm.createContext({}));
 
 let failed=0;
 function check(name,ok,detail){
@@ -104,10 +104,13 @@ check("A darker sky never shows fewer stars",fewer);
 // A lone city whose glow fades with distance: go outward, and never past the limit
 const glowAt=(la,lo)=>18+Math.min(4,Math.hypot((la-60)*111,(lo-11)*55)/25);
 const bands=A.darkCandidates(60,11,glowAt);
-check("Dark places come from all four distance bands",bands.length===4&&bands.every(b=>b.length>0&&b.length<=6));
+check("Dark places come from all four distance bands",bands.length===4&&bands.every(b=>b.length>=8&&b.length<=12));
 check("Candidates get darker with distance",bands.every((b,i)=>!i||b[0].mag>bands[i-1][0].mag),bands.map(b=>b[0].mag.toFixed(1)).join(", "));
 check("Nothing suggested beyond 100 km",bands.flat().every(c=>c.d<=100));
 check("No data gives no suggestions",A.darkCandidates(60,11,()=>null).every(b=>b.length===0));
+// Perfectly dark open sea to the east must not crowd out the land to the west
+const coast=A.darkCandidates(60,11,(la,lo)=>lo>11?22:glowAt(la,lo));
+check("Dark sea on one side still leaves places on the other",coast.every(b=>b.some(c=>c.lon<11)));
 const kept=A.worthTheDrive([{d:50,mag:20.9},{d:10,mag:19.2},{d:30,mag:19.3},{d:20,mag:20.2},{d:5,mag:18.1}],18).map(p=>p.d);
 check("Farther places are kept only when they're clearly darker",kept.join()==="10,20,50",kept.join(", "));
 const spot=(n,kind,north,east=0,lit=false)=>({n,kind,lat:60+north/111.2,lon:11+east/55.6,lit});
@@ -117,6 +120,7 @@ check("A viewpoint you can park at beats the car park below it",names([spot("Uts
 check("A viewpoint with no parking loses to a car park",names([spot("Toppen","Viewpoint",28),spot("Skar","Parking",25)])==="Skar");
 check("Directions go to the parking near a viewpoint",Math.abs(A.bestStops([spot("Utsikten","Viewpoint",25.5),spot("Skar","Parking",25)],60,11,glowAt)[0].park.lat-(60+25/111.2))<1e-9);
 check("Each distance band gets its own stop",names([spot("A","Parking",10),spot("B","Parking",30),spot("C","Parking",60),spot("D","Parking",90),spot("Too far","Parking",120)])==="A, B, C, D");
+check("A dull or missing name uses the nearest village",A.stopName(spot("P2","Parking",25),[spot("Far","",40),spot("Skar","",26)])==="Parking near Skar"&&A.stopName(spot(null,"Viewpoint",25),[])==="Unnamed viewpoint");
 
 console.log(failed?`\n${failed} check(s) failed`:"\nAll checks passed");
 process.exit(failed?1:0);
