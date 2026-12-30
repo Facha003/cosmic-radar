@@ -76,16 +76,48 @@ function worthTheDrive(places,here){
   return out;
 }
 
-// Somewhere you can stop, from OpenStreetMap
-const STOP_KIND={viewpoint:["Viewpoint",.1],picnic_site:["Picnic site",.1],parking:["Parking",0]};
-const STOP_TAGS="&osm_tag=tourism:viewpoint&osm_tag=tourism:picnic_site&osm_tag=amenity:parking";
+// Somewhere you can stop, from OpenStreetMap: {n: name or null, kind, lat, lon, lit}
+const STOP_KIND={viewpoint:"Viewpoint",picnic_site:"Picnic site",parking:"Parking"};
+// One Overpass query covers 5 km around every candidate. Private, customer and indoor parking is left out.
+const OVERPASS=["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter"];
+async function overpassStops(cells){
+  const filter='[~"^(tourism|amenity)$"~"^(viewpoint|picnic_site|parking)$"][access!~"^(private|no|customers|permit|military)$"][parking!~"underground|multi|street|lane|rooftop|garage|carport"]';
+  const data="[out:json][timeout:15];"+cells.map(c=>`nwr${filter}(around:5000,${c.lat.toFixed(4)},${c.lon.toFixed(4)});out tags center 80;`).join("");
+  for(const host of OVERPASS)try{
+    const j=await getJSON(host,18000,{method:"POST",body:new URLSearchParams({data})});
+    if(!j.elements.length&&j.remark)continue; // it ran out of time
+    return j.elements.map(e=>({n:e.tags.name||null,kind:STOP_KIND[e.tags.tourism]||"Parking",lat:e.lat??e.center.lat,lon:e.lon??e.center.lon,lit:e.tags.lit==="yes"}));
+  }catch(e){}
+  return null;
+}
+// Backup: Photon, two lookups per distance band since it slows down when asked too often
+async function photonStops(bands){
+  const found=await Promise.all(bands.flatMap(b=>b.slice(0,2)).map(async c=>{
+    try{
+      const j=await getJSON(`https://photon.komoot.io/reverse?lat=${c.lat.toFixed(4)}&lon=${c.lon.toFixed(4)}&limit=15&radius=10&osm_tag=tourism:viewpoint&osm_tag=tourism:picnic_site&osm_tag=amenity:parking`,9000);
+      return j.features.map(f=>({n:f.properties.name||null,kind:STOP_KIND[f.properties.osm_value]||"Parking",lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],lit:false}));
+    }catch(e){return null}
+  }));
+  return found.every(f=>!f)?null:found.flat().filter(Boolean);
+}
 // Car parks that are lit, private or awkward to stand in at night
 const POOR_STOP=/skole|school|barnehage|kindergarten|sykehus|hospital|kirke|church|sent(er|rum)|cent(er|re)\b|mall\b|hotell?\b|butikk|\b(rema|kiwi|coop|extra|meny|spar)\b/i;
-function stopFrom(f){
-  const p=f.properties,[lon,lat]=f.geometry.coordinates,[kind,bonus]=STOP_KIND[p.osm_value]||["Area",-.2];
-  const near=p.locality||p.district||p.street||p.city||p.county;
-  if(!p.name&&!near)return null;
-  return {n:p.name||`${kind} near ${near}`,kind,lat,lon,bonus:bonus-(p.name?0:.1)-(POOR_STOP.test(p.name||"")?.4:0)};
+// The best stop in each distance band. Darkness decides, then whether you can get there: a viewpoint
+// with parking within 1 km is ideal, one without is probably a hike.
+function bestStops(stops,lat,lon,magAt){
+  const parks=stops.filter(s=>s.kind==="Parking"),best=DARK_BANDS.map(()=>null);
+  for(const s of stops){
+    const d=distKm(lat,lon,s.lat,s.lon),b=DARK_BANDS.findIndex(([lo,hi])=>d>=lo&&d<hi),mag=b<0?null:magAt(s.lat,s.lon);
+    if(mag==null)continue;
+    let park=null,walk=0,score=mag-.006*d-(s.n?0:.15)-(s.lit?.2:0)-(POOR_STOP.test(s.n||"")?.4:0);
+    if(s.kind!=="Parking"){
+      walk=null;
+      for(const p of parks){const w=distKm(s.lat,s.lon,p.lat,p.lon);if(w<=1&&(walk==null||w<walk)){walk=w;park={lat:p.lat,lon:p.lon}}}
+      score+=park?.15:-.6;
+    }
+    if(!best[b]||score>best[b].score)best[b]={n:s.n,kind:s.kind,lat:s.lat,lon:s.lon,d,mag,park,walk,score};
+  }
+  return best.filter(Boolean);
 }
 
 const Dark={
@@ -172,31 +204,23 @@ const Dark={
     else{
       const bands=darkCandidates(S.lat,S.lon,(a,o)=>this.magAt(a,o));
       this.toward=bands.flat().filter(c=>c.mag>here+.5).sort((a,b)=>a.d-b.d)[0]||null;
-      const found=await Promise.all(bands.map((cells,b)=>this.findStop(cells.filter(c=>c.mag>here+.2),DARK_BANDS[b])));
+      const cells=bands.map(b=>b.filter(c=>c.mag>here+.2)),any=cells.some(b=>b.length);
+      const stops=any?await overpassStops(cells.flat())||await photonStops(cells):[];
       if(!mine())return;
-      if(found.includes("error")&&!found.some(f=>f&&f!=="error")){this.state="error";this.render();return}
-      list=found.filter(f=>f&&f!=="error");
-      if(list.length&&!found.includes("error"))store.set("sky-dark1",{year:LP_YEAR,t:Date.now(),lat:S.lat,lon:S.lon,list});
+      if(!stops){this.state="error";this.render();return}
+      list=worthTheDrive(bestStops(stops,S.lat,S.lon,(a,o)=>this.magAt(a,o)),here);
+      await Promise.all(list.map(async p=>{if(!p.n)p.n=await this.nameNear(p)}));
+      if(!mine())return;
+      if(list.length)store.set("sky-dark1",{year:LP_YEAR,t:Date.now(),lat:S.lat,lon:S.lon,list});
     }
     this.picks=worthTheDrive(list.map(p=>({...p,mag:this.magAt(p.lat,p.lon)??p.mag,d:distKm(S.lat,S.lon,p.lat,p.lon),b:bearing(S.lat,S.lon,p.lat,p.lon)})),here);
     this.state="ok";this.render();this.loadClouds();
   },
-  // The best place to stop near a band's dark cells, three lookups at a time. Null if there's nowhere, "error" if the service is down.
-  async findStop(cells,[lo,hi]){
-    let failed=0;
-    const look=async(c,extra)=>{
-      try{return (await getJSON(`https://photon.komoot.io/reverse?lat=${c.lat.toFixed(4)}&lon=${c.lon.toFixed(4)}&limit=8&radius=5${extra}`,9000)).features||[]}
-      catch(e){failed++;return []}
-    };
-    for(const extra of [STOP_TAGS,"&layer=locality&layer=district"])for(let i=0;i<cells.length;i+=3){
-      const group=cells.slice(i,i+3),was=failed;
-      const stops=(await Promise.all(group.map(c=>look(c,extra)))).flat().map(stopFrom).filter(Boolean)
-        .map(s=>({...s,d:distKm(S.lat,S.lon,s.lat,s.lon),mag:this.magAt(s.lat,s.lon)}))
-        .filter(s=>s.mag!=null&&s.d>=lo*.8&&s.d<=hi*1.05);
-      if(stops.length)return stops.reduce((a,s)=>s.mag+s.bonus-.006*s.d>a.mag+a.bonus-.006*a.d?s:a);
-      if(failed-was===group.length)return "error";
-    }
-    return null;
+  async nameNear(p){
+    try{
+      const j=await getJSON(`https://photon.komoot.io/reverse?lat=${p.lat.toFixed(4)}&lon=${p.lon.toFixed(4)}&limit=1&radius=10&layer=locality&layer=district&layer=city`,6000);
+      return `${p.kind} near ${j.features[0].properties.name}`;
+    }catch(e){return `Unnamed ${p.kind.toLowerCase()}`}
   },
   // Cloud cover at each place during tonight's dark hours. A dark place under clouds is no use.
   async loadClouds(){
@@ -292,12 +316,12 @@ const Dark={
     $("dBar").style.setProperty("--best",Math.max(1.5,(22-this.picks[this.best].mag)/5*100).toFixed(1)+"%");
     el.innerHTML=this.picks.map((p,i)=>{
       const n=starsByEye(p.mag),x=n/here,more=x>=1.95?`${x>=10?Math.round(x):+x.toFixed(1)}× the stars`:`${Math.round((x-1)*100)}% more stars`;
-      const c=clouds[i];
+      const c=clouds[i],to=p.park||p; // drive to the parking when the view is a short walk away
       return `<li class="spot darkSpot${i===this.best?" best":""}" data-i="${i}" tabindex="-1"><span class="num" aria-hidden="true">${i+1}</span>
         <div><span class="spotName">${esc(p.n)}</span>${i===this.best?`<span class="tag">Best pick${clouds.some(q=>q!=null&&q<=70)?" tonight":""}</span>`:""}
         <span class="gain">${more}</span>
-        <span class="note way"><svg data-b="${p.b.toFixed(0)}" aria-hidden="true"><use href="#i-arrow"/></svg><span>${Math.round(p.d)} km ${DIRS_S[Math.round(p.b/45)%8*2]} · ${p.kind}${c==null?"":` · ${Math.round(c)}% cloud`}</span></span></div>
-        <a class="btn small" href="https://www.google.com/maps/dir/?api=1&amp;destination=${p.lat.toFixed(5)},${p.lon.toFixed(5)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(p.n)}">Go</a></li>`;
+        <span class="note way"><svg data-b="${p.b.toFixed(0)}" aria-hidden="true"><use href="#i-arrow"/></svg><span>${Math.round(p.d)} km ${DIRS_S[Math.round(p.b/45)%8*2]} · ${p.kind}${p.kind==="Parking"?"":p.park?`, park ${Math.max(50,Math.round(p.walk*20)*50)} m away`:", no parking mapped"}${c==null?"":` · ${Math.round(c)}% cloud`}</span></span></div>
+        <a class="btn small" href="https://www.google.com/maps/dir/?api=1&amp;destination=${to.lat.toFixed(5)},${to.lon.toFixed(5)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(p.n)}">Go</a></li>`;
     }).join("")+(clouds.every(q=>q!=null&&q>70)?wait("It looks cloudy at all of these tonight, so save them for a clear night."):"")+wait("Distances are in a straight line. Check that the place is open and that you can park before you drive.");
     this.turn();
   },

@@ -8,9 +8,9 @@ const SPOT_SEARCHES=[["nature reserve","leisure:nature_reserve","Nature reserve"
 // Nominatim allows about one request a second, so these run one after another: query, label, base score
 const NOMINATIM_SEARCHES=[["viewpoint","Viewpoint",2.5],["nature reserve","Nature reserve",2],["national park","National park",3]];
 const RANGE_KM=2000;
-async function getJSON(url,ms){
+async function getJSON(url,ms,opts){
   const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),ms);
-  try{const r=await fetch(url,{signal:ctrl.signal});if(!r.ok)throw new Error(r.status);return await r.json()}
+  try{const r=await fetch(url,{...opts,signal:ctrl.signal});if(!r.ok)throw new Error(r.status);return await r.json()}
   finally{clearTimeout(to)}
 }
 // Each returns a list of {n,lat,lon,kind,w}, or null if the service couldn't be reached at all

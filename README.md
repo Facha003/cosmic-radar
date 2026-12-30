@@ -84,7 +84,7 @@ js/sky-ui.js    timeline, object list, search, Moon phase artwork and display co
 js/app.js       location, tabs, weather, info card, compass finder, startup
 ```
 
-Live data: cloud cover from Open-Meteo, Kp forecast and aurora map from NOAA SWPC, satellite orbits from CelesTrak, light pollution from David Lorenz's [Light Pollution Atlas](https://djlorenz.github.io/astronomy/lp/) (2025, based on VIIRS satellite images), places from OpenStreetMap via Photon (or Nominatim when Photon is down). No API keys. Everything else is calculated on the device, and your location is only sent, rounded to about 100 m, to the cloud and place-search services.
+Live data: cloud cover from Open-Meteo, Kp forecast and aurora map from NOAA SWPC, satellite orbits from CelesTrak, light pollution from David Lorenz's [Light Pollution Atlas](https://djlorenz.github.io/astronomy/lp/) (2025, based on VIIRS satellite images), places from OpenStreetMap via Photon (or Nominatim when Photon is down), and for Dark skies via Overpass (or Photon). No API keys. Everything else is calculated on the device, and your location is only sent, rounded to about 100 m, to the cloud and place-search services.
 
 To run it locally, serve the folder over HTTPS or `localhost` so the browser can ask for your location:
 

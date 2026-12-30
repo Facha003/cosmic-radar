@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const root=new URL("../",import.meta.url);
 const code=["js/data.js","js/astro.js","js/events.js","js/aurora.js","js/dark.js"].map(f=>readFileSync(new URL(f,root),"utf8")).join("\n;\n");
-const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming,lpDecode,lpCell,lpRatio,lpMag,lpLevel,starsByEye,darkCandidates,worthTheDrive,stopFrom})",vm.createContext({}));
+const A=vm.runInContext(code+"\n;({STARS,CONS,altaz,planetPos,moonPhase,nightWindow,magLat,kpNeeded,skyVerdict,bestUpcoming,lpDecode,lpCell,lpRatio,lpMag,lpLevel,starsByEye,darkCandidates,worthTheDrive,bestStops})",vm.createContext({}));
 
 let failed=0;
 function check(name,ok,detail){
@@ -110,9 +110,13 @@ check("Nothing suggested beyond 100 km",bands.flat().every(c=>c.d<=100));
 check("No data gives no suggestions",A.darkCandidates(60,11,()=>null).every(b=>b.length===0));
 const kept=A.worthTheDrive([{d:50,mag:20.9},{d:10,mag:19.2},{d:30,mag:19.3},{d:20,mag:20.2},{d:5,mag:18.1}],18).map(p=>p.d);
 check("Farther places are kept only when they're clearly darker",kept.join()==="10,20,50",kept.join(", "));
-const stop=(props)=>A.stopFrom({properties:props,geometry:{coordinates:[11,60]}});
-check("Unnamed car parks are named after the area",stop({osm_value:"parking",locality:"Skar"}).n==="Parking near Skar");
-check("A school car park ranks below a trailhead",stop({name:"Hurdal skole",osm_value:"parking"}).bonus<stop({name:"Skar",osm_value:"parking"}).bonus);
+const spot=(n,kind,north,east=0,lit=false)=>({n,kind,lat:60+north/111.2,lon:11+east/55.6,lit});
+const names=list=>A.bestStops(list,60,11,glowAt).map(s=>s.n).join(", ");
+check("A trailhead beats a school car park",names([spot("Skar","Parking",25),spot("Hurdal skole","Parking",26)])==="Skar");
+check("A viewpoint you can park at beats the car park below it",names([spot("Utsikten","Viewpoint",25.5),spot("Skar","Parking",25)])==="Utsikten");
+check("A viewpoint with no parking loses to a car park",names([spot("Toppen","Viewpoint",28),spot("Skar","Parking",25)])==="Skar");
+check("Directions go to the parking near a viewpoint",Math.abs(A.bestStops([spot("Utsikten","Viewpoint",25.5),spot("Skar","Parking",25)],60,11,glowAt)[0].park.lat-(60+25/111.2))<1e-9);
+check("Each distance band gets its own stop",names([spot("A","Parking",10),spot("B","Parking",30),spot("C","Parking",60),spot("D","Parking",90),spot("Too far","Parking",120)])==="A, B, C, D");
 
 console.log(failed?`\n${failed} check(s) failed`:"\nAll checks passed");
 process.exit(failed?1:0);
