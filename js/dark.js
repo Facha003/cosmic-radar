@@ -207,7 +207,7 @@ const Dark={
     if(!mine())return;
     const here=this.magAt(S.lat,S.lon);
     if(here==null){this.state="error";this.render();return}
-    this.heat=this.paintHeat();this.lastDraw=0;
+    this.heat=this.paintHeat();this.render(); // the map is ready before the places are
     // The same search still holds if you've only moved a little
     const saved=store.get("sky-dark1");
     let list=null;
